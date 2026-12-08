@@ -10,11 +10,11 @@
 <div class="shell">
   <aside class="side" id="side">
     <div class="logo"><span class="logo-mark">C</span>ClauseGuard</div>
-    <a data-nav="dashboard"><span class="ico">▦</span>工作台</a>
-    <a data-nav="new"><span class="ico">＋</span>新建审查</a>
-    <a data-nav="rules"><span class="ico">▤</span>规则库</a>
-    <a data-nav="eval"><span class="ico">◎</span>评测与 Badcase</a>
-    <a data-nav="settings"><span class="ico">⚙</span>设置</a>
+    <a data-nav="dashboard" href="#/dashboard"><span class="ico">▦</span>工作台</a>
+    <a data-nav="new" href="#/new"><span class="ico">＋</span>新建审查</a>
+    <a data-nav="rules" href="#/rules"><span class="ico">▤</span>规则库</a>
+    <a data-nav="eval" href="#/eval"><span class="ico">◎</span>评测与 Badcase</a>
+    <a data-nav="settings" href="#/settings"><span class="ico">⚙</span>设置</a>
     <div class="grow"></div>
     <a href="./" target="_blank"><span class="ico">↗</span>官网</a>
     <div class="user">
@@ -34,6 +34,9 @@
       <button class="btn btn-sm" id="btn-logout">退出</button>
     </div>
     <div class="content" id="view"></div>
+    <div class="progress-wrap" id="progress" style="display:none">
+      <div class="progress-spin"></div><span id="progress-text">正在审查…</span>
+    </div>
   </main>
 </div>
 

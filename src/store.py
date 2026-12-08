@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS review_items (
     quote       TEXT,
     signals     TEXT,
     suggestion  TEXT,
-    kept        INTEGER DEFAULT 1
+    kept        INTEGER DEFAULT 1,
+    status      TEXT DEFAULT 'open'   -- open / accepted / flagged / dismissed
 );
 
 CREATE TABLE IF NOT EXISTS badcases (
@@ -90,6 +91,22 @@ def connect() -> sqlite3.Connection:
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        # 旧库迁移：review_items 补 status 列（三态交互用）
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(review_items)")]
+        if cols and "status" not in cols:
+            conn.execute("ALTER TABLE review_items ADD COLUMN status TEXT DEFAULT 'open'")
+
+
+def set_item_status(review_id: str, rule_id: str, status: str) -> bool:
+    """更新某条命中的处理状态：open / accepted / flagged / dismissed。"""
+    if status not in {"open", "accepted", "flagged", "dismissed"}:
+        return False
+    with connect() as conn:
+        cur = conn.execute(
+            "UPDATE review_items SET status = ? WHERE review_id = ? AND rule_id = ?",
+            (status, review_id, rule_id),
+        )
+    return cur.rowcount > 0
 
 
 def _uid() -> str:
@@ -205,7 +222,7 @@ def get_review(rid: str, user_id: str | None = None) -> dict | None:
             return None
         review = dict(row)
         items = conn.execute(
-            "SELECT rule_id,layer,severity,quote,signals,suggestion,kept FROM review_items WHERE review_id = ?",
+            "SELECT rule_id,layer,severity,quote,signals,suggestion,kept,status FROM review_items WHERE review_id = ?",
             (rid,),
         ).fetchall()
     review["report"] = json.loads(review.get("report") or "{}")

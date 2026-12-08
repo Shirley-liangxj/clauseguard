@@ -206,10 +206,11 @@ RULES = [
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 # ---- 产品化字段（判断问题 / 理想条款），与 docs/02 保持一致 ----
-from src.rule_text import QUESTIONS as _Q, IDEALS as _I  # noqa: E402
+from src.rule_text import QUESTIONS as _Q, IDEALS as _I, MARKET as _M  # noqa: E402
 
 for _r in RULES:
     _r["question"] = _Q.get(_r["id"], "")
     _r["ideal"] = _I.get(_r["id"], "")
+    _r["market"] = _M.get(_r["id"], "")
 
 RULES_BY_ID = {r["id"]: r for r in RULES}

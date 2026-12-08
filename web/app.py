@@ -28,7 +28,7 @@ from src.doc_type import classify                            # noqa: E402
 from src.ingest import _normalize, extract_text               # noqa: E402
 from src.llm import _load_config, llm_available, refine_detailed   # noqa: E402
 from src.report import render_json                           # noqa: E402
-from src.rules import RULES, SEVERITY_ORDER                  # noqa: E402
+from src.rules import RULES, RULES_BY_ID, SEVERITY_ORDER      # noqa: E402
 from src.taxonomy import (                                   # noqa: E402
     LAYERS, SUBCLASSES, doc_type_zh, layer_name, subclass_name,
 )
@@ -98,6 +98,7 @@ def _review(text: str, refine: bool, source: str = "") -> dict:
         f["subclass_name"] = subclass_name(f["subclass"])
         f["severity_order"] = SEVERITY_ORDER[f["severity"]]
         f["is_must_talk"] = f["rule_id"] in MUST_TALK
+        f["market"] = RULES_BY_ID.get(f["rule_id"], {}).get("market", "")
     payload["findings"].sort(key=lambda f: (SEVERITY_ORDER[f["severity"]], f["rule_id"]))
 
     for d in detail["dropped"]:
@@ -399,6 +400,25 @@ def api_badcases():
     return {"badcases": store.list_badcases()}
 
 
+class ItemStatusIn(BaseModel):
+    status: str  # open / accepted / flagged / dismissed
+
+
+@app.put("/api/reviews/{rid}/items/{rule_id}/status")
+def api_item_status(rid: str, rule_id: str, body: ItemStatusIn, request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    r = store.get_review(rid, u["id"])
+    if not r:
+        raise HTTPException(404, "审查记录不存在")
+    if not store.set_item_status(rid, rule_id, body.status):
+        raise HTTPException(400, "无效的状态值")
+    if body.status == "dismissed":
+        store.add_badcase(rid, rule_id, "false_positive", "用户在报告页标注")
+    return {"ok": True, "status": body.status}
+
+
 # ---------------------------------------------------------------- 元信息
 
 @app.get("/api/health")
@@ -424,6 +444,7 @@ def rules_catalog():
         "rules": [
             {"id": r["id"], "layer": r["layer"], "subclass": r["subclass"], "title": r.get("name", ""),
              "question": r.get("question", ""), "severity": r["severity"], "ideal": r.get("ideal", ""),
+             "market": r.get("market", ""),
              "suggestion": r.get("suggestion", ""), "signals": len(r.get("signals", []))}
             for r in RULES
         ],

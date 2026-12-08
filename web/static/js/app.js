@@ -135,52 +135,108 @@ async function renderDashboard() {
   $$('#view [data-sample]').forEach(b => b.onclick = () => runReview({ sample_id: b.dataset.sample }));
 }
 
-/* ------------------------------------------------ 新建审查 */
+/* ------------------------------------------------ 新建审查（三步向导） */
+/* 竞品共识：审查前先确认「谁在审、审多深」。向导把配置显式化：
+   01 选来源 → 02 确认立场与深度 → 03 运行。 */
+const wiz = { step: 1, payload: null, srcLabel: '', refine: true };
+
+const WIZ_STEPS = ['选择来源', '确认审查配置', '出报告'];
+
+function wizBar() {
+  return `<div class="wiz">${WIZ_STEPS.map((t, i) => `
+    <div class="wz ${wiz.step === i + 1 ? 'on' : wiz.step > i + 1 ? 'done' : ''}">
+      <span class="n">${wiz.step > i + 1 ? '✓' : i + 1}</span>${t}</div>`).join('')}</div>`;
+}
+
 async function renderNew() {
   $('#page-title').textContent = '新建审查';
+  wiz.step = 1; wiz.payload = null; wiz.srcLabel = '';
+  renderNewStep1();
+}
+
+function renderNewStep1() {
   $('#view').innerHTML = `
     <h1 style="font-size:24px;margin-bottom:6px">审查一份新协议</h1>
-    <p class="muted" style="margin:0 0 22px">上传文件、粘贴文本，或直接用内置样例。审查大约需要 20 秒。</p>
-
+    <p class="muted" style="margin:0 0 22px">先选来源：上传文件、粘贴文本，或直接用内置样例。</p>
+    ${wizBar()}
     <div class="panel"><div class="panel-b">
-      <div class="drop" id="drop">
-        <div class="big">↑</div>
-        <div style="font-size:15px;margin-bottom:4px">把合同拖到这里，或点击选择文件</div>
-        <div class="muted" style="font-size:12.5px">支持 .docx / .pdf / .txt · 合同不会离开你的工作区</div>
-        <input type="file" id="file" accept=".docx,.pdf,.txt,.md" style="display:none">
-        <div id="fname" class="mono" style="margin-top:10px"></div>
+      <div class="srcsel">
+        <div class="src" id="src-upload">
+          <div class="big">📄</div><h5>上传文件</h5><p>.docx / .pdf / .txt</p>
+        </div>
+        <div class="src" id="src-paste">
+          <div class="big">✎</div><h5>粘贴文本</h5><p>从 Word / PDF 复制正文</p>
+        </div>
+        <div class="src" id="src-sample">
+          <div class="big">▤</div><h5>用内置样例</h5><p>Zoom / Asana / Microsoft</p>
+        </div>
       </div>
-      <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
-        ${state.samples.map(x => `<button class="chip" data-sample="${x.id}">${esc(x.label)}</button>`).join('')}
-        <button class="chip" id="paste">粘贴文本</button>
+      <input type="file" id="file" accept=".docx,.pdf,.txt,.md" style="display:none">
+      <div id="samples" style="display:none;margin-top:16px" class="chips">
+        ${state.samples.map(x => `<button class="chip" data-sample="${x.id}">${esc(x.label)} <span class="muted">· ${x.doc_type_zh}</span></button>`).join('')}
       </div>
-    </div></div>
-
-    <div class="panel"><div class="panel-h"><h3>审查选项</h3></div><div class="panel-b">
-      <label style="display:flex;align-items:center;gap:8px;font-size:13.5px">
-        <input type="checkbox" id="refine" checked> 模型精修（去掉误报、补上解释，约 20 秒）
-      </label>
-      <div class="muted" style="font-size:12px;margin-top:6px">取消勾选则只跑关键词规则，1 秒内出结果，但会包含误报。</div>
-    </div></div>
-
-    <div id="progress" style="display:none" class="panel"><div class="panel-b" style="display:flex;gap:12px;align-items:center">
-      <span class="spin" style="border-color:#DDD;border-top-color:var(--brand)"></span>
-      <span id="progress-text">正在审查…</span>
     </div></div>`;
+  $('#src-upload').onclick = () => $('#file').click();
+  $('#src-paste').onclick = () => openPaste();
+  $('#src-sample').onclick = () => { $('#samples').style.display = 'flex'; };
+  $('#file').onchange = e => {
+    const f = e.target.files[0];
+    if (f) uploadFile(f);
+  };
+  $$('#view [data-sample]').forEach(b => b.onclick = () => {
+    const s = state.samples.find(x => x.id === b.dataset.sample);
+    stashSource({ sample_id: b.dataset.sample }, s ? s.label : b.dataset.sample);
+  });
+}
 
-  const fileInput = $('#file');
-  $('#drop').onclick = () => fileInput.click();
-  fileInput.onchange = () => { if (fileInput.files[0]) uploadFile(fileInput.files[0]); };
-  ['dragover','dragenter'].forEach(ev => $('#drop').addEventListener(ev, e => { e.preventDefault(); $('#drop').classList.add('over'); }));
-  ['dragleave','drop'].forEach(ev => $('#drop').addEventListener(ev, e => { e.preventDefault(); $('#drop').classList.remove('over'); }));
-  $('#drop').addEventListener('drop', e => { if (e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]); });
-  $$('#view [data-sample]').forEach(b => b.onclick = () => runReview({ sample_id: b.dataset.sample }));
-  $('#paste').onclick = () => openPaste();
+function stashSource(payload, label) {
+  wiz.payload = payload; wiz.srcLabel = label;
+  wiz.step = 2;
+  renderNewStep2();
+}
+
+function renderNewStep2() {
+  $('#view').innerHTML = `
+    <h1 style="font-size:24px;margin-bottom:6px">确认审查配置</h1>
+    <p class="muted" style="margin:0 0 22px">来源：<b>${esc(wiz.srcLabel)}</b></p>
+    ${wizBar()}
+    <div class="panel"><div class="panel-h"><h3>审查立场</h3></div>
+      <div class="panel-b">
+        <div class="optcard">
+          <div class="opt on">
+            <h5>🛒 采购方（买方）</h5><p>盯自动续约、责任上限、数据训练权、单方变更——买方最容易吃亏的条款。本工具固定站在采购方立场。</p>
+          </div>
+          <div class="opt" style="opacity:.55;cursor:not-allowed">
+            <h5>Vendor（供应商）<span class="tag tag-neutral" style="margin-left:6px">即将上线</span></h5><p>反向视角：审我方发出的协议会不会吓跑买方。</p>
+          </div>
+        </div>
+      </div></div>
+    <div class="panel"><div class="panel-h"><h3>审查深度</h3></div>
+      <div class="panel-b">
+        <div class="optcard">
+          <div class="opt ${wiz.refine ? '' : 'on'}" data-depth="fast">
+            <h5>⚡ 快速 · 关键词规则</h5><p>18 条规则全量跑，1 秒出结果。会包含误报，适合快速摸底。</p>
+          </div>
+          <div class="opt ${wiz.refine ? 'on' : ''}" data-depth="standard">
+            <h5>🎯 标准 · 模型精修</h5><p>规则跑完后再由模型复核：删误报、补解释、定位证据。约 20 秒。</p>
+          </div>
+        </div>
+      </div></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px">
+      <button class="btn" id="wz-back">← 上一步</button>
+      <button class="btn btn-primary btn-lg" id="wz-go">开始审查</button>
+    </div>`;
+  $$('#view [data-depth]').forEach(el => el.onclick = () => {
+    wiz.refine = el.dataset.depth === 'standard';
+    $$('#view [data-depth]').forEach(x => x.classList.toggle('on', x === el));
+  });
+  $('#wz-back').onclick = () => { wiz.step = 1; renderNewStep1(); };
+  $('#wz-go').onclick = () => runReview(wiz.payload);
 }
 
 function uploadFile(f) {
   const reader = new FileReader();
-  reader.onload = () => runReview({ filename: f.name, data_b64: btoa(unescape(encodeURIComponent(reader.result))) });
+  reader.onload = () => stashSource({ filename: f.name, data_b64: btoa(unescape(encodeURIComponent(reader.result))) }, f.name);
   reader.readAsBinaryString(f);
 }
 
@@ -192,7 +248,7 @@ function openPaste() {
     <div class="field"><textarea id="ptext" rows="12" placeholder="粘贴合同正文…"></textarea></div>
     <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px">
       <button class="btn" id="pcancel">取消</button>
-      <button class="btn btn-primary" id="pok">开始审查</button>
+      <button class="btn btn-primary" id="pok">继续</button>
     </div>`;
   $('#modal-bg').classList.add('on');
   $('#pcancel').onclick = () => $('#modal-bg').classList.remove('on');
@@ -200,13 +256,14 @@ function openPaste() {
     const text = $('#ptext').value.trim();
     if (text.length < 100) return toast('内容太短，至少 100 字');
     $('#modal-bg').classList.remove('on');
-    runReview({ text, title: '粘贴的合同' });
+    stashSource({ text, title: '粘贴的合同' }, '粘贴文本');
   };
 }
 
 async function runReview(payload) {
-  $('#progress').style.display = 'block';
-  const refine = $('#refine') ? $('#refine').checked : true;
+  $('#progress').style.display = 'flex';
+  const refine = (typeof wiz !== 'undefined' && wiz && wiz.refine !== undefined) ? wiz.refine
+               : ($('#refine') ? $('#refine').checked : true);
   const step = $('#progress-text');
   const timer = setInterval(() => {
     if (step) step.textContent = ['正在识别文档类型…', '正在跑 18 条规则…', '正在让模型复核误报…'][Math.floor(Math.random()*3)];
@@ -219,6 +276,7 @@ async function runReview(payload) {
   } catch (e) {
     clearInterval(timer);
     $('#progress').style.display = 'none';
+    $('#progress-text').textContent = '正在审查…';
     toast(e.message);
   }
 }
@@ -256,18 +314,27 @@ async function renderReview(id) {
 
   const mustIds = rep.must_talk || [];
   const must = mustIds.map(id => findings.find(f => f.rule_id === id)).filter(Boolean).slice(0, 6);
+  const itemStatus = {};
+  (r.items || []).forEach(it => { if (it.kept) itemStatus[it.rule_id] = it.status || 'open'; });
+  const ST = {
+    open:      { label: '待处理', cls: 'tag-neutral' },
+    accepted:  { label: '✓ 已采纳建议', cls: 'tag-low' },
+    flagged:   { label: '⏸ 挂起待法务', cls: 'tag-mid' },
+    dismissed: { label: '✕ 已标为误报', cls: 'tag-high' },
+  };
 
   const itemsHTML = ['high','medium','low'].map(sev => {
-    const list = findings.filter(f => f.severity === sev);
-    if (!list.length) return '';
+    const list = findings.filter(f => f.severity === sev && itemStatus[f.rule_id] !== 'dismissed');
+    const dismissedCount = findings.filter(f => f.severity === sev && itemStatus[f.rule_id] === 'dismissed').length;
+    if (!list.length && !dismissedCount) return '';
     return `<div style="margin-bottom:6px;font-size:12px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin-top:18px">
-        ${SEV[sev]}风险 · ${list.length} 条</div>` +
+        ${SEV[sev]}风险 · ${list.length} 条${dismissedCount ? `<span style="margin-left:8px">（${dismissedCount} 条已标为误报，已收起）</span>` : ''}</div>` +
       list.map(f => `
         <div class="item ${SEVCLS[sev]}">
           <div class="item-h">
             <span class="tag tag-${SEVCLS[sev]}">${SEV[sev]}</span>
             <span class="rid">${esc(f.rule_id)}</span>
-            <h4>${esc(f.title)}</h4>
+            <h4>${esc(f.name || f.title)}</h4>
             <div style="flex:1"></div>
             ${mustIds.includes(f.rule_id) ? '<span class="tag tag-brand">必谈</span>' : ''}
           </div>
@@ -277,8 +344,12 @@ async function renderReview(id) {
             ${(f.signals || []).map(s => `<span class="tag tag-neutral">${esc(s)}</span>`).join('')}
           </div>
           <div class="sug"><b>建议：</b>${esc(f.suggestion || '')}</div>
-          <div style="margin-top:10px">
-            <button class="btn btn-sm btn-ghost" data-bad="${f.rule_id}" data-kind="false_positive">标为误报</button>
+          ${f.market ? `<div class="mkt"><b>市场基准</b>${esc(f.market)}</div>` : ''}
+          <div class="acts" data-rid="${esc(f.rule_id)}">
+            <button class="btn btn-sm ${itemStatus[f.rule_id] === 'accepted' ? 'btn-primary' : ''}" data-st="accepted">✓ 采纳建议</button>
+            <button class="btn btn-sm ${itemStatus[f.rule_id] === 'flagged' ? 'btn-accent' : ''}" data-st="flagged">⏸ 挂起待法务</button>
+            <button class="btn btn-sm btn-ghost" data-st="dismissed">✕ 标为误报</button>
+            ${itemStatus[f.rule_id] && itemStatus[f.rule_id] !== 'open' ? `<span class="tag ${ST[itemStatus[f.rule_id]].cls} st-tag">${ST[itemStatus[f.rule_id]].label}</span>` : ''}
           </div>
         </div>`).join('');
   }).join('');
@@ -312,6 +383,7 @@ async function renderReview(id) {
       </div>
       <div style="flex:1"></div>
       <button class="btn" id="export">导出 Word</button>
+      <button class="btn btn-accent" id="mail">✉ 生成谈判邮件</button>
       <button class="btn" id="reopen">重新审查</button>
     </div>
 
@@ -361,12 +433,15 @@ async function renderReview(id) {
     $$('#view [data-tab]').forEach(x => x.classList.toggle('on', x === b));
     $$('#view [data-pane]').forEach(p => p.style.display = p.dataset.pane === b.dataset.tab ? 'block' : 'none');
   });
-  $$('#view [data-bad]').forEach(b => b.onclick = async () => {
-    await api('api/badcases', { method: 'POST', body: JSON.stringify({
-      review_id: r.id, rule_id: b.dataset.bad, kind: b.dataset.kind, note: '用户在报告页标注'
-    })});
-    toast('已记入 Badcase，谢谢反馈');
+  $$('#view .acts [data-st]').forEach(b => b.onclick = async () => {
+    const rid = b.closest('.acts').dataset.rid, st = b.dataset.st;
+    try {
+      await api(`api/reviews/${r.id}/items/${rid}/status`, { method: 'PUT', body: JSON.stringify({ status: st }) });
+      toast(st === 'dismissed' ? '已标为误报，并记入 Badcase' : st === 'accepted' ? '已采纳建议' : '已挂起待法务');
+      renderReview(id);
+    } catch (e) { toast(e.message); }
   });
+  $('#mail').onclick = () => openNegotiationMail(r, findings, mustIds, itemStatus);
   $('#export').onclick = () => { location.href = `api/reviews/${r.id}/export.docx`; };
   $('#reopen').onclick = () => {
     $('#modal').innerHTML = `<h3 style="font-size:19px">重新审查？</h3>
@@ -376,6 +451,51 @@ async function renderReview(id) {
     $('#modal-bg').classList.add('on');
     $('#mc').onclick = () => $('#modal-bg').classList.remove('on');
     $('#mo').onclick = () => { $('#modal-bg').classList.remove('on'); runReview({ text: r.text, title: r.title }); };
+  };
+}
+
+/* ------------------------------------------------ 谈判邮件（goHeather 的 Finalize 思路） */
+function openNegotiationMail(r, findings, mustIds, itemStatus) {
+  const picks = mustIds
+    .map(id => findings.find(f => f.rule_id === id))
+    .filter(Boolean)
+    .filter(f => itemStatus[f.rule_id] !== 'dismissed');
+  if (!picks.length) { toast('没有需要谈判的条款'); return; }
+
+  const lines = picks.map((f, i) => {
+    const q = cleanQuote(f.quote);
+    let s = `${i + 1}. 【${f.rule_id} ${f.title}】\n   原文：${q ? '「' + q.slice(0, 120) + (q.length > 120 ? '…' : '') + '」' : '（见合同对应条款）'}\n`;
+    s += `   我方建议：${f.suggestion || ''}\n`;
+    if (f.market) s += `   市场参考：${f.market}\n`;
+    return s;
+  }).join('\n');
+
+  const body = `您好：
+
+我们在正式签署前对《${r.title}》（${r.vendor || '贵方'}服务协议）做了条款梳理，以下 ${picks.length} 项条款建议在签署前修订：
+
+${lines}
+
+如贵方确认按上述方向修订（或提供修订稿），我方可以按原计划推进签署流程。如有其他方式能同时达成双方目标的写法，也欢迎提出。
+
+顺祝商祺
+${state.me.name}${state.me.company ? ' · ' + state.me.company : ''}
+（本邮件由 ClauseGuard 条款审查生成初稿，正式发出前建议由法务复核）`;
+
+  const m = $('#modal');
+  m.innerHTML = `
+    <h3 style="font-size:19px;margin-bottom:4px">谈判邮件初稿</h3>
+    <p class="muted" style="font-size:12.5px">基于必谈清单生成，已按你采纳/挂起的处理状态过滤。可直接编辑后复制。</p>
+    <div class="field"><textarea id="mailtext" rows="16" style="font-size:12.5px;line-height:1.7">${esc(body)}</textarea></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:10px">
+      <button class="btn" id="mclose">关闭</button>
+      <button class="btn btn-primary" id="mcopy">复制全文</button>
+    </div>`;
+  $('#modal-bg').classList.add('on');
+  $('#mclose').onclick = () => $('#modal-bg').classList.remove('on');
+  $('#mcopy').onclick = async () => {
+    try { await navigator.clipboard.writeText($('#mailtext').value); toast('已复制到剪贴板'); }
+    catch { $('#mailtext').select(); document.execCommand('copy'); toast('已复制'); }
   };
 }
 
@@ -396,6 +516,7 @@ async function renderRules() {
             <span class="rid">${esc(r.id)}</span><h4>${esc(r.title)}</h4></div>
           <div class="muted" style="font-size:12px">判断问题：${esc(r.question)}</div>
           <div class="sug" style="margin-top:6px"><b>理想条款：</b>${esc(r.ideal)}</div>
+          ${r.market ? `<div class="mkt" style="margin-top:6px"><b>市场基准</b>${esc(r.market)}</div>` : ''}
         </div>`).join('')}
       </div></div>`;
   }).join('');
