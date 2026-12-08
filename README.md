@@ -1,11 +1,12 @@
 # ClauseGuard · SaaS 服务协议分层条款审查器（采购方视角）
 
-> **在线演示：http://47.116.143.103/clauseguard/**（点左边任意一份样例即可跑，约 20 秒）
+> **在线演示：http://47.116.143.103/clauseguard/**（演示账号 `demo@clauseguard.cn` / `demo123456`，
+> 或直接在登录页点「用演示账号看看」；审查一份合同约 20 秒）
 >
 > 把一份几十页的 SaaS 服务协议拆成 **4 层条款**，逐层标出对采购方不利的写法，
 > 最后收敛成一句能拍板的话：**这份合同能不能签、先谈哪几条**。
 
-![审查结果](docs/screenshots/02-审查结果.png)
+![工作台](docs/screenshots/product/03-dashboard.png)
 
 一个从 0 到 1 做出来的 AI 产品项目：产品定义 → 分类体系 → 规则库 → 检测引擎 →
 评测闭环 → Web 界面。技术栈刻意保持朴素（Python + 关键词规则 + 一次 LLM 调用），
@@ -85,8 +86,9 @@ LLM 精修不是完全确定性的。连跑 3 次的结果是：精确率 **3/3 
 ```bash
 pip install -r requirements.txt
 
-# ① 网页版（推荐）
-python scripts/serve.py --no-reload      # → http://127.0.0.1:8000
+# ① 产品版（推荐）：落地页 + 登录 + 工作台 + 报告
+python -m uvicorn web.app:app --port 8011   # → http://127.0.0.1:8011
+#    演示账号 demo@clauseguard.cn / demo123456
 #    没有 --no-reload 会开热重载（部分受限环境不支持，见文末）
 
 # ② 命令行版
@@ -110,20 +112,28 @@ python scripts/eval.py
 }
 ```
 
-## 5. 界面
+## 5. 界面（完整产品，8 个页面）
 
-| 空态 | 条款明细 | 评测看板 |
-| --- | --- | --- |
-| ![空态](docs/screenshots/01-空态.png) | ![明细](docs/screenshots/03-条款明细.png) | ![评测](docs/screenshots/05-评测看板.png) |
+| 落地页 | 审查报告 |
+| --- | --- |
+| ![落地页](docs/screenshots/product/01-landing.png) | ![报告](docs/screenshots/product/08-review.png) |
 
-- **一页摘要**：签署结论 + 风险分 + 分层分布 + 必谈条款
-- **条款明细**：按 L1–L4 分组，可筛高/中/低，每条带原文引用和建议方向
-- **精修对比**：左右两栏看"关键词报了什么 / LLM 删了什么 / 为什么删"
-- **评测看板**：精修前后 P/R/F1 对照，附诚实边界说明
-- **规则库**：18 条规则的信号数、等级、建议方向
-- **生成谈判邮件**：把必谈条款一键拼成可直接发给供应商的邮件正文
+| 工作台 | 规则库 |
+| --- | --- |
+| ![工作台](docs/screenshots/product/03-dashboard.png) | ![规则库](docs/screenshots/product/05-rules.png) |
 
-界面状态可写进 URL（`/?sample=zoom-terms&tab=cmp`），报告因此可以当"可分享链接"用。
+| 新建审查 | 评测与 Badcase |
+| --- | --- |
+| ![新建](docs/screenshots/product/04-new.png) | ![评测](docs/screenshots/product/06-eval.png) |
+
+- **落地页**：定位 → 指标条 → 6 项能力 → 三步流程 → 与"通用大模型直接问"的对比 → 三档定价
+- **工作台**：累计审查/命中/高风险/平均风险分 + 最近审查 + 样例快试
+- **审查报告**：结论卡 → 分层风险条 → 必谈清单 → 条款明细 / 精修对比 / 原文 三 tab → 导出 Word
+- **规则库**：18 条规则 × 判断问题 / 理想条款 / 谈判建议（产品知识沉淀）
+- **评测与 Badcase**：P/R/F1 指标卡 + 逐份结果 + 用户标注的错例表
+- **设置**：账号信息、引擎状态（模型是否连通）
+
+登录后所有页面走 `#/dashboard`、`#/review/:id` 这类 hash 路由，报告可以当链接发出去。
 
 ## 6. 目录结构
 
@@ -139,9 +149,17 @@ clauseguard/
 │   ├── taxonomy.py     分层与子类元数据（显示名唯一来源）
 │   ├── report.py       Markdown / JSON 报告
 │   └── main.py         命令行入口
+│   ├── store.py        SQLite 持久层（用户/会话/审查/条款/错例）
+│   ├── auth.py         PBKDF2 口令 + Cookie 会话
+│   ├── exportdoc.py    Word 报告导出（python-docx）
+│   └── rule_text.py    每条规则的判断问题与理想条款
 ├── web/
-│   ├── app.py          FastAPI：/api/review /api/eval /api/rules …
-│   └── static/index.html   单页界面（原生 JS，无构建步骤）
+│   ├── app.py          FastAPI：页面路由 + /api/reviews /api/rules /api/eval …
+│   ├── static/landing.html   落地页
+│   ├── static/login.html     登录 / 注册
+│   ├── static/app.html       应用外壳（侧边栏 + 视图容器）
+│   ├── static/js/app.js      hash 路由 + 各页渲染（原生 JS，无构建）
+│   └── static/css/app.css    设计系统（变量 + 组件，约 500 行）
 ├── scripts/
 │   ├── serve.py        一条命令起服务
 │   ├── eval.py         评测：两档对比 + 报告
@@ -196,9 +214,10 @@ CG_HOST=<ip> CG_PASS=<password> python scripts/deploy_nginx.py    # nginx 反代
 | [02 条款分类与风险规则库](docs/02-条款分类与风险规则库.md) | 4 层 × 14 子类、18 条规则、等级判定标准 |
 | [03 标注规范与关键发现](docs/03-标注规范与关键发现.md) | 什么叫"一条风险"、标注时踩的坑 |
 | [04 评测方法与 LLM 精修](docs/04-评测方法与LLM精修.md) | 两段式架构、指标口径、5 个踩坑记录 |
-| [05 Web 界面与产品演示](docs/05-Web界面与产品演示.md) | 每个界面元素为什么存在、3 分钟演示脚本 |
+| [05 Web 产品实现](docs/05-Web产品实现.md) | 页面结构、数据模型、API、设计系统、取舍 |
 | [06 简历与面试素材](docs/06-简历与面试素材.md) | 简历三种写法、STAR、15 个高频追问 |
-| [07 五分钟演示脚本](docs/07-五分钟演示脚本.md) | 逐字稿 + 应急预案，面试现场照着讲 |
+| [07 产品说明书](docs/07-产品说明书.md) | 定位、P0/P1/P2、打分引擎、商业化、版本演进 |
+| [08 五分钟演示脚本](docs/08-五分钟演示脚本.md) | 逐字稿 + 应急预案，面试现场照着讲 |
 
 ---
 

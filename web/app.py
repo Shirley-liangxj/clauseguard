@@ -1,105 +1,83 @@
-"""ClauseGuard Web 服务：把审查引擎包成一个能点的界面（FastAPI + 单页前端）。
+"""ClauseGuard Web 应用（产品版）。
 
-设计取向（产品经理视角）：
-- 首页只做一件事——把合同丢进去，十秒内看到「能不能签 + 先谈哪几条」；
-- 界面上必须能看见「两段式」的价值：关键词预筛报了什么、LLM 删了什么、为什么删；
-- 所有结论都可解释：规则 ID、命中信号、原文引用、建议方向，一个都不许藏。
-
-启动：
-  python -m web.app          # http://127.0.0.1:8000
-或：
-  uvicorn web.app:app --reload --port 8000
+页面：/ 落地页 · /login 登录 · /app 工作台（单页应用）
+接口：/api/auth/* 、/api/reviews/* 、/api/meta/*
 """
+from __future__ import annotations
+
 import base64
 import json
 import os
-import sys
+import threading
 import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+import sys
 
-from src.detector import detect                      # noqa: E402
-from src.doc_type import classify                     # noqa: E402
-from src.ingest import IngestError, _normalize       # noqa: E402
-from src.llm import _load_config, llm_available, refine_detailed  # noqa: E402
-from src.report import render_json                    # noqa: E402
-from src.rules import RULES, SEVERITY_ORDER           # noqa: E402
-from src.taxonomy import (                            # noqa: E402
+sys.path.insert(0, str(ROOT))
+
+from src import store                                        # noqa: E402
+from src.auth import COOKIE, current_user, login, register    # noqa: E402
+from src.detector import detect                              # noqa: E402
+from src.doc_type import classify                            # noqa: E402
+from src.ingest import _normalize, extract_text               # noqa: E402
+from src.llm import _load_config, llm_available, refine_detailed   # noqa: E402
+from src.report import render_json                           # noqa: E402
+from src.rules import RULES, SEVERITY_ORDER                  # noqa: E402
+from src.taxonomy import (                                   # noqa: E402
     LAYERS, SUBCLASSES, doc_type_zh, layer_name, subclass_name,
 )
-from src.verdict import MUST_TALK, summarize          # noqa: E402
+
+from src.verdict import MUST_TALK, summarize                  # noqa: E402
 
 RAW_DIR = ROOT / "data" / "contracts" / "raw"
 REPORT_DIR = ROOT / "data" / "reports"
-STATIC_DIR = Path(__file__).resolve().parent / "static"
+STATIC = Path(__file__).resolve().parent / "static"
 
 app = FastAPI(title="ClauseGuard", docs_url="/api/docs", openapi_url="/api/openapi.json")
 
 # ---------------------------------------------------------------- 公网演示保护
-# 部署到公网时打开 CLAUSEGUARD_PUBLIC=1：LLM 精修是有成本的，防止被刷额度。
-# 纯关键词模式（refine=false）永远不限量——它是免费的，也是降级方案。
 PUBLIC_DEMO = os.environ.get("CLAUSEGUARD_PUBLIC", "0") == "1"
-LLM_DAILY_CAP = int(os.environ.get("CLAUSEGUARD_LLM_DAILY", "120"))
-LLM_IP_PER_HOUR = int(os.environ.get("CLAUSEGUARD_LLM_IP_HOUR", "6"))
-_usage = {"day": "", "total": 0, "ip": {}}   # 进程内计数，重启即清零
+LLM_DAILY_CAP = int(os.environ.get("CLAUSEGUARD_LLM_DAILY", "200"))
+_usage = {"day": "", "total": 0}
 
 
-def _guard_llm(request: Request, refine: bool) -> None:
-    """公网演示下限制 LLM 精修的调用量；本地开发不受影响。"""
+def _guard_llm(refine: bool) -> None:
     if not PUBLIC_DEMO or not refine:
         return
     today = time.strftime("%Y-%m-%d")
-    hour = time.strftime("%Y-%m-%d %H")
-    if _usage["day"] != today:                       # 跨天清零
-        _usage.update(day=today, total=0, ip={})
-    ip = (request.client.host if request.client else "?")
-    hour_key = f"{ip}|{hour}"
+    if _usage["day"] != today:
+        _usage.update(day=today, total=0)
     if _usage["total"] >= LLM_DAILY_CAP:
-        raise HTTPException(
-            429,
-            f"今天这份演示的 LLM 精修额度（{LLM_DAILY_CAP} 次）用完了。"
-            "把「启用 LLM 精修」关掉即可继续审查（纯关键词模式，免费、不限量），"
-            "或者明天再来。",
-        )
-    if _usage["ip"].get(hour_key, 0) >= LLM_IP_PER_HOUR:
-        raise HTTPException(
-            429,
-            f"这个 IP 一小时内已经精修 {LLM_IP_PER_HOUR} 次了，先歇会儿。"
-            "关掉「启用 LLM 精修」可以继续用纯关键词模式。",
-        )
+        raise HTTPException(429, f"今天全站的精修额度（{LLM_DAILY_CAP} 次）用完了，明天再来；纯关键词模式仍然免费不限量。")
     _usage["total"] += 1
-    _usage["ip"][hour_key] = _usage["ip"].get(hour_key, 0) + 1
-    if len(_usage["ip"]) > 500:                      # 简单的内存清理
-        _usage["ip"] = {k: v for k, v in _usage["ip"].items() if k.endswith(hour)}
 
-
-# ---------------------------------------------------------------- 样例合同
 
 _SAMPLES = [
-    ("zoom-terms", "Zoom 客户协议", "Zoom", "最对口的 B2B 主协议（中文，国际大厂）"),
-    ("asana-terms", "Asana 用户条款", "Asana", "终端用户条款——用来演示「缺失文档告警」"),
+    ("zoom-terms", "Zoom 客户协议", "Zoom", "最对口的 B2B 主协议"),
+    ("asana-terms", "Asana 用户条款", "Asana", "终端用户条款（用来演示缺失文档告警）"),
     ("microsoft-services-agreement", "Microsoft 服务协议", "Microsoft", "另一家国际大厂的消费者条款"),
 ]
 
 
-class ReviewRequest(BaseModel):
-    text: str | None = None
-    sample_id: str | None = None
-    refine: bool = True
-
-
-class UploadRequest(BaseModel):
-    filename: str
-    data_b64: str
-    refine: bool = True
+def _sample_meta() -> list[dict]:
+    out = []
+    for sid, label, vendor, note in _SAMPLES:
+        p = RAW_DIR / f"{sid}.txt"
+        if not p.exists():
+            continue
+        text = _normalize(p.read_text(encoding="utf-8", errors="replace"))
+        dt = classify(text)
+        out.append({
+            "id": sid, "label": label, "vendor": vendor, "note": note,
+            "chars": len(text), "doc_type": dt.type, "doc_type_zh": doc_type_zh(dt.type),
+        })
+    return out
 
 
 # ---------------------------------------------------------------- 核心：审一份文本
@@ -108,12 +86,9 @@ def _review(text: str, refine: bool, source: str = "") -> dict:
     t0 = time.perf_counter()
     doctype = classify(text)
     candidates = detect(text)
-
-    if refine:
-        detail = refine_detailed(candidates, doctype.type)
-    else:
-        detail = {"findings": candidates, "dropped": [], "used_llm": False}
-
+    detail = refine_detailed(candidates, doctype.type) if refine else {
+        "findings": candidates, "dropped": [], "used_llm": False,
+    }
     findings = detail["findings"]
     payload = render_json(text, findings, doctype, source)
     summary = summarize(findings, doctype.type)
@@ -131,193 +106,354 @@ def _review(text: str, refine: bool, source: str = "") -> dict:
         d["reason"] = d.get("reason") or "模型判定为误报"
 
     return {
-        **payload,
-        "ok": True,
-        "source": source,
-        "verdict": summary["verdict"],
-        "counts": summary["counts"],
-        "total": summary["total"],
-        "risk_score": summary["risk_score"],
-        "by_layer": summary["by_layer"],
-        "top3": [f["rule_id"] for f in summary["top3"]],
+        **payload, "ok": True, "source": source,
+        "verdict": summary["verdict"], "counts": summary["counts"],
+        "total": summary["total"], "risk_score": summary["risk_score"],
+        "by_layer": summary["by_layer"], "top3": [f["rule_id"] for f in summary["top3"]],
         "before_count": len(candidates),
         "before_ids": sorted({c["rule_id"] for c in candidates},
                              key=lambda r: [x["id"] for x in RULES].index(r)),
-        "dropped": detail["dropped"],
-        "used_llm": detail["used_llm"],
+        "dropped": detail["dropped"], "used_llm": detail["used_llm"],
+        "chars": len(text), "doc_type": doctype.type, "doc_type_zh": doc_type_zh(doctype.type),
         "elapsed_ms": int((time.perf_counter() - t0) * 1000),
     }
 
 
-# ---------------------------------------------------------------- 路由
+def _persist(user_id: str, title: str, vendor: str, source: str, text: str, result: dict) -> str:
+    items = []
+    for f in result["findings"]:
+        items.append({
+            "rule_id": f["rule_id"], "layer": f["layer"], "severity": f["severity"],
+            "quote": f.get("quote", ""), "signals": f.get("signals", []),
+            "suggestion": f.get("suggestion", ""), "kept": True,
+        })
+    for d in result.get("dropped", []):
+        items.append({
+            "rule_id": d["rule_id"], "layer": d["layer"], "severity": d["severity"],
+            "quote": d.get("quote", ""), "signals": d.get("signals", []),
+            "suggestion": d.get("suggestion", ""), "kept": False,
+        })
+    return store.save_review(user_id, {
+        "title": title, "vendor": vendor, "source": source,
+        "doc_type": result["doc_type"], "chars": result["chars"],
+        "verdict": result["verdict"]["code"], "risk_score": result["risk_score"],
+        "total": result["total"], "high": result["counts"].get("high", 0),
+        "mid": result["counts"].get("medium", 0), "low": result["counts"].get("low", 0),
+        "mode": "llm" if result["used_llm"] else "keyword",
+        "elapsed_ms": result["elapsed_ms"], "text": text, "report": result, "items": items,
+    })
+
+
+# ---------------------------------------------------------------- 启动：建库 + 演示数据
+
+def _seed_reviews(user_id: str) -> None:
+    """给演示账号铺三份样例的审查记录（后台跑，不阻塞启动）。"""
+    try:
+        for sid, label, vendor, _note in _SAMPLES:
+            p = RAW_DIR / f"{sid}.txt"
+            if not p.exists():
+                continue
+            text = _normalize(p.read_text(encoding="utf-8", errors="replace"))
+            try:
+                result = _review(text, True, "sample")
+            except Exception:  # noqa: BLE001  模型不可用时退回关键词
+                result = _review(text, False, "sample")
+            _persist(user_id, label, vendor, "sample", text, result)
+    except Exception as e:  # noqa: BLE001
+        print("[seed] 演示数据生成失败:", e)
+
+
+def _seed() -> None:
+    store.init_db()
+    user = store.get_user_by_email("demo@clauseguard.cn")
+    if not user:
+        register("demo@clauseguard.cn", "demo123456", "演示账号", "示例科技有限公司", "采购负责人")
+        user = store.get_user_by_email("demo@clauseguard.cn")
+    if not user:
+        return
+    if store.list_reviews(user["id"], limit=1):
+        return
+    threading.Thread(target=_seed_reviews, args=(user["id"],), daemon=True).start()
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    _seed()
+
+
+# ---------------------------------------------------------------- 页面
+
+def _page(name: str) -> FileResponse:
+    return FileResponse(STATIC / name, media_type="text/html; charset=utf-8")
+
+
+@app.get("/")
+def landing(request: Request):
+    if current_user(request):
+        return RedirectResponse("/app")
+    return _page("landing.html")
+
+
+@app.get("/login")
+def login_page():
+    return _page("login.html")
+
+
+@app.get("/app")
+def app_page(request: Request):
+    if not current_user(request):
+        # 演示直达：/app?demo=1 自动以演示账号登录（分享链接、截图、面试演示用）
+        if request.query_params.get("demo") == "1":
+            user = store.get_user_by_email("demo@clauseguard.cn")
+            if user:
+                resp = RedirectResponse(request.url.path)
+                _set_cookie(resp, store.create_session(user["id"]))
+                return resp
+        return RedirectResponse("login")
+    return _page("app.html")
+
+
+@app.get("/static/{path:path}")
+def static_file(path: str):
+    f = STATIC / path
+    if not f.is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(f)
+
+
+# ---------------------------------------------------------------- 认证
+
+class AuthIn(BaseModel):
+    email: str
+    password: str
+    name: str = ""
+    company: str = ""
+    role: str = ""
+
+
+def _set_cookie(resp: Response, token: str) -> None:
+    resp.set_cookie(COOKIE, token, httponly=True, samesite="lax", max_age=14 * 86400, path="/")
+
+
+@app.post("/api/auth/register")
+def api_register(body: AuthIn):
+    token, err = register(body.email, body.password, body.name, body.company, body.role)
+    if not token:
+        raise HTTPException(400, err)
+    resp = JSONResponse({"ok": True})
+    _set_cookie(resp, token)
+    return resp
+
+
+@app.post("/api/auth/login")
+def api_login(body: AuthIn):
+    token, err = login(body.email, body.password)
+    if not token:
+        raise HTTPException(400, err)
+    resp = JSONResponse({"ok": True})
+    _set_cookie(resp, token)
+    return resp
+
+
+@app.post("/api/auth/logout")
+def api_logout(request: Request):
+    store.delete_session(request.cookies.get(COOKIE, ""))
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(COOKIE, path="/")
+    return resp
+
+
+@app.get("/api/me")
+def api_me(request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "未登录")
+    return {"user": {"id": u["id"], "email": u["email"], "name": u["name"],
+                     "company": u["company"], "role": u["role"]},
+            "llm": llm_available(),
+            "model": _load_config()["model"] if llm_available() else None,
+            "stats": store.stats(u["id"])}
+
+
+# ---------------------------------------------------------------- 审查
+
+class ReviewIn(BaseModel):
+    sample_id: str | None = None
+    text: str | None = None
+    filename: str | None = None
+    data_b64: str | None = None
+    title: str = ""
+    refine: bool = True
+
+
+@app.post("/api/reviews")
+def api_create_review(body: ReviewIn, request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+
+    vendor, source, title = "", "paste", body.title
+    if body.sample_id:
+        p = RAW_DIR / f"{body.sample_id}.txt"
+        if not p.exists():
+            raise HTTPException(404, "样例不存在")
+        text = p.read_text(encoding="utf-8", errors="replace")
+        source = "sample"
+        meta = next((s for s in _sample_meta() if s["id"] == body.sample_id), {})
+        title = title or meta.get("label", body.sample_id)
+        vendor = meta.get("vendor", "")
+    elif body.data_b64 and body.filename:
+        suffix = Path(body.filename).suffix.lower()
+        if suffix not in {".txt", ".md", ".docx", ".pdf", ".text"}:
+            raise HTTPException(400, f"不支持 {suffix or '该'} 格式，请上传 .txt/.md/.docx/.pdf")
+        tmp = REPORT_DIR / f"_up_{u['id']}_{int(time.time()*1000)}{suffix}"
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(base64.b64decode(body.data_b64))
+        try:
+            text = extract_text(tmp)
+        except Exception as e:  # noqa: BLE001
+            tmp.unlink(missing_ok=True)
+            raise HTTPException(400, f"解析失败：{e}") from e
+        tmp.unlink(missing_ok=True)
+        source = "upload"
+        title = title or Path(body.filename).stem
+    else:
+        text = body.text or ""
+
+    text = _normalize(text)
+    if len(text.strip()) < 100:
+        raise HTTPException(400, "合同正文太短（< 100 字），请上传完整文件或粘贴更多内容。")
+
+    _guard_llm(body.refine)
+    result = _review(text, body.refine, source)
+    rid = _persist(u["id"], title or "未命名合同", vendor, source, text, result)
+    return {"id": rid, "result": result}
+
+
+@app.get("/api/reviews")
+def api_list_reviews(request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    return {"reviews": store.list_reviews(u["id"]), "stats": store.stats(u["id"])}
+
+
+@app.get("/api/reviews/{rid}")
+def api_get_review(rid: str, request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    r = store.get_review(rid, u["id"])
+    if not r:
+        raise HTTPException(404, "审查记录不存在")
+    return r
+
+
+@app.delete("/api/reviews/{rid}")
+def api_delete_review(rid: str, request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    if not store.delete_review(rid, u["id"]):
+        raise HTTPException(404, "审查记录不存在")
+    return {"ok": True}
+
+
+@app.get("/api/reviews/{rid}/export.docx")
+def api_export_docx(rid: str, request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    r = store.get_review(rid, u["id"])
+    if not r:
+        raise HTTPException(404, "审查记录不存在")
+    from src.exportdoc import build_docx
+
+    data = build_docx(r, u)
+    fn = f"ClauseGuard-{r['title'][:20]}.docx"
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{__import__('urllib.parse').parse.quote(fn)}"},
+    )
+
+
+class BadcaseIn(BaseModel):
+    review_id: str
+    rule_id: str = ""
+    kind: str = "miss"
+    note: str = ""
+
+
+@app.post("/api/badcases")
+def api_add_badcase(body: BadcaseIn, request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    store.add_badcase(body.review_id, body.rule_id, body.kind, body.note)
+    return {"ok": True}
+
+
+@app.get("/api/badcases")
+def api_badcases():
+    return {"badcases": store.list_badcases()}
+
+
+# ---------------------------------------------------------------- 元信息
 
 @app.get("/api/health")
 def health():
     cfg = _load_config()
-    return {
-        "ok": True,
-        "llm": llm_available(),
-        "model": cfg["model"] if llm_available() else None,
-        "rules": len(RULES),
-    }
+    return {"ok": True, "llm": llm_available(),
+            "model": cfg["model"] if llm_available() else None, "rules": len(RULES)}
 
 
 @app.get("/api/samples")
 def samples():
-    out = []
-    for sid, label, vendor, note in _SAMPLES:
-        p = RAW_DIR / f"{sid}.txt"
-        if not p.exists():
-            continue
-        text = _normalize(p.read_text(encoding="utf-8", errors="replace"))
-        dt = classify(text)
-        out.append({
-            "id": sid,
-            "label": label,
-            "vendor": vendor,
-            "note": note,
-            "chars": len(text),
-            "doc_type": dt.type,
-            "doc_type_zh": doc_type_zh(dt.type),
-        })
-    return {"samples": out}
-
-
-@app.get("/api/sample/{sample_id}")
-def sample(sample_id: str):
-    p = RAW_DIR / f"{sample_id}.txt"
-    if not p.exists():
-        raise HTTPException(404, "样例不存在")
-    return {"id": sample_id, "text": _normalize(p.read_text(encoding="utf-8", errors="replace"))}
-
-
-@app.post("/api/review")
-def review(req: ReviewRequest, request: Request):
-    _guard_llm(request, req.refine)
-    text = req.text or ""
-    if req.sample_id:
-        p = RAW_DIR / f"{req.sample_id}.txt"
-        if not p.exists():
-            raise HTTPException(404, "样例不存在")
-        text = p.read_text(encoding="utf-8", errors="replace")
-    text = _normalize(text)
-    if len(text.strip()) < 100:
-        raise HTTPException(400, "合同正文太短（< 100 字），请粘贴更完整的内容，或上传合同文件。")
-    return JSONResponse(_review(text, req.refine, req.sample_id or "粘贴的文本"))
-
-
-@app.post("/api/review_upload")
-def review_upload(req: UploadRequest, request: Request):
-    _guard_llm(request, req.refine)
-    suffix = Path(req.filename).suffix.lower()
-    if suffix not in {".txt", ".md", ".docx", ".pdf", ".text"}:
-        raise HTTPException(400, f"不支持 {suffix or '该'} 格式，请上传 .txt/.md/.docx/.pdf")
-
-    tmp = REPORT_DIR / f"_upload_{int(time.time() * 1000)}{suffix}"
-    tmp.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        tmp.write_bytes(base64.b64decode(req.data_b64))
-        from src.ingest import extract_text
-        text = extract_text(tmp)
-    except IngestError as e:
-        raise HTTPException(400, str(e)) from e
-    except Exception as e:
-        raise HTTPException(400, f"文件解析失败：{e}") from e
-    finally:
-        tmp.unlink(missing_ok=True)
-
-    return JSONResponse(_review(text, req.refine, req.filename))
-
-
-@app.get("/api/eval")
-def eval_report():
-    p = REPORT_DIR / "eval-report.json"
-    if not p.exists():
-        return {"available": False, "message": "还没有评测结果，先运行 python scripts/eval.py"}
-    rows = json.loads(p.read_text(encoding="utf-8"))
-
-    def micro(stage):
-        tp = sum(len(r[stage]["tp"]) for r in rows)
-        fp = sum(len(r[stage]["fp"]) for r in rows)
-        fn = sum(len(r[stage]["fn"]) for r in rows)
-        p_ = tp / (tp + fp) if (tp + fp) else 0.0
-        r_ = tp / (tp + fn) if (tp + fn) else 0.0
-        return {
-            "tp": tp, "fp": fp, "fn": fn,
-            "precision": p_, "recall": r_,
-            "f1": (2 * p_ * r_ / (p_ + r_)) if (p_ + r_) else 0.0,
-        }
-
-    return {
-        "available": True,
-        "before": micro("before"),
-        "after": micro("after"),
-        "contracts": [
-            {
-                "id": r["contract_id"],
-                "doc_type": r.get("doc_type"),
-                "gt": len(r["ground_truth"]),
-                "before": {
-                    "reported": len(r["before"]["tp"]) + len(r["before"]["fp"]),
-                    "tp": len(r["before"]["tp"]),
-                    "fp": r["before"]["fp"],
-                    "fn": r["before"]["fn"],
-                    "precision": r["before"]["precision"],
-                    "recall": r["before"]["recall"],
-                },
-                "after": {
-                    "reported": len(r["after"]["tp"]) + len(r["after"]["fp"]),
-                    "tp": len(r["after"]["tp"]),
-                    "fp": r["after"]["fp"],
-                    "fn": r["after"]["fn"],
-                    "precision": r["after"]["precision"],
-                    "recall": r["after"]["recall"],
-                },
-            }
-            for r in rows
-        ],
-    }
+    return {"samples": _sample_meta()}
 
 
 @app.get("/api/rules")
 def rules_catalog():
     return {
         "layers": [
-            {"code": c, **v} for c, v in sorted(LAYERS.items(), key=lambda kv: kv[1]["order"])
+            {"id": lid, "name": info["name"], "desc": info["desc"],
+             "subclasses": [{"id": k, "name": v} for k, v in SUBCLASSES.items() if k.startswith(lid + ".")]}
+            for lid, info in LAYERS.items()
         ],
         "rules": [
-            {
-                **r,
-                "layer_name": layer_name(r["layer"]),
-                "subclass_name": subclass_name(r["subclass"]),
-                "signal_count": len(r["signals"]),
-            }
-            for r in sorted(RULES, key=lambda x: (x["layer"], x["id"]))
+            {"id": r["id"], "layer": r["layer"], "subclass": r["subclass"], "title": r.get("name", ""),
+             "question": r.get("question", ""), "severity": r["severity"], "ideal": r.get("ideal", ""),
+             "suggestion": r.get("suggestion", ""), "signals": len(r.get("signals", []))}
+            for r in RULES
         ],
-        "subclasses": SUBCLASSES,
     }
 
 
-@app.get("/")
-def index():
-    return FileResponse(STATIC_DIR / "index.html")
+@app.get("/api/eval")
+def eval_report():
+    p = REPORT_DIR / "eval-report.json"
+    if not p.exists():
+        return {"available": False}
+    data = json.loads(p.read_text(encoding="utf-8"))
+    if isinstance(data, dict):
+        records = data.get("records", [])
+        summary = {k: v for k, v in data.items() if k != "records"}
+    else:  # v2 报告：逐合同列表
+        records, summary = data, {}
 
+    def micro(stage: str):
+        tp = fp = fn = 0
+        for rec in records:
+            s = rec.get(stage) or {}
+            tp += len(s.get("tp", []))
+            fp += len(s.get("fp", []))
+            fn += len(s.get("fn", []))
+        p_ = tp / (tp + fp) if tp + fp else 0
+        r_ = tp / (tp + fn) if tp + fn else 0
+        f1 = 2 * p_ * r_ / (p_ + r_) if p_ + r_ else 0
+        return {"tp": tp, "fp": fp, "fn": fn, "precision": round(p_, 3),
+                "recall": round(r_, 3), "f1": round(f1, 3)}
 
-if STATIC_DIR.exists():
-    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-
-
-def main() -> None:
-    import uvicorn
-
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    print("ClauseGuard 已启动 → http://127.0.0.1:8000  （Ctrl+C 退出）")
-    uvicorn.run(app, host="127.0.0.1", port=8000, log_level="warning")
-
-
-if __name__ == "__main__":
-    main()
+    return {"available": True, "stages": {"keyword": micro("before"), "llm": micro("after")},
+            "records": records, "summary": summary}

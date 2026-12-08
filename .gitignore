@@ -7,6 +7,13 @@ data/reports/*
 !data/reports/eval-report.json
 !data/reports/eval-report.md
 
+# 本地服务数据库与截图临时目录
+data/clauseguard.db
+data/clauseguard.db-shm
+data/clauseguard.db-wal
+data/server-8011.log
+_shots/
+
 __pycache__/
 *.pyc
 .DS_Store
@@ -14,7 +21,7 @@ __pycache__/
 # 跨会话并行实验产物（另一个会话在跑字段抽取实验），不纳入交付仓库
 data/contracts_lead/
 data/reports_lead/
-docs/05-跨会话对齐.md
+docs/09-跨会话对齐（内部）.md
 
 # 部署凭据（用环境变量 CG_PASS 传，不要写进文件）
 deploy.env

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · ClauseGuard</title>
+<link rel="stylesheet" href="static/css/app.css">
+</head>
+<body>
+<div class="auth">
+  <aside class="auth-left">
+    <div class="logo" style="color:#fff"><span class="logo-mark" style="background:#fff;color:#0E2A3F">C</span>ClauseGuard</div>
+    <div>
+      <h1>签之前，先知道<br>自己签的是什么。</h1>
+      <p style="margin:18px 0 28px">18 条采购方规则，把自动续约、责任上限、数据训练权这些条款一条条摆到桌面上。</p>
+      <div class="auth-quote">"采购最容易吃亏的不是价格，是那三条没人在意的续约、赔偿和数据条款。"</div>
+    </div>
+    <div style="font-size:12px;color:#7E8C97">© 2026 ClauseGuard · 非法律意见</div>
+  </aside>
+
+  <main class="auth-right">
+    <div class="auth-card">
+      <h2 id="title">欢迎回来</h2>
+      <p class="sub" id="sub">登录后继续你的审查工作台</p>
+
+      <div class="tabs">
+        <button class="on" data-tab="login">登录</button>
+        <button data-tab="register">注册</button>
+      </div>
+
+      <form id="form" autocomplete="on">
+        <div class="field" id="f-name" style="display:none">
+          <label>你的名字</label>
+          <input name="name" placeholder="例如：梁雪洁">
+        </div>
+        <div class="field" id="f-company" style="display:none">
+          <label>公司（选填）</label>
+          <input name="company" placeholder="例如：某某科技有限公司">
+        </div>
+        <div class="field">
+          <label>工作邮箱</label>
+          <input name="email" type="email" placeholder="you@company.com" required>
+        </div>
+        <div class="field">
+          <label>密码</label>
+          <input name="password" type="password" placeholder="至少 6 位" required>
+        </div>
+        <div class="form-err" id="err"></div>
+        <button class="btn btn-primary" style="width:100%;height:42px" id="submit" type="submit">登录</button>
+      </form>
+
+      <div style="display:flex;align-items:center;gap:10px;margin:18px 0;color:#9AA2AD;font-size:12px">
+        <div style="flex:1;height:1px;background:#E2E4E1"></div>或<div style="flex:1;height:1px;background:#E2E4E1"></div>
+      </div>
+      <button class="btn" style="width:100%" id="demo">用演示账号直接进入 →</button>
+      <p style="font-size:12px;color:#9AA2AD;margin-top:10px;text-align:center">
+        演示账号里已经有三份样例合同的审查记录
+      </p>
+      <p style="font-size:12.5px;margin-top:22px;text-align:center">
+        <a href="./" style="color:#6B7480">← 返回首页</a>
+      </p>
+    </div>
+  </main>
+</div>
+
+<script>
+const err = document.getElementById('err');
+let mode = 'login';
+
+function setMode(m){
+  mode = m;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === m));
+  document.getElementById('title').textContent = m === 'login' ? '欢迎回来' : '创建账号';
+  document.getElementById('sub').textContent = m === 'login' ? '登录后继续你的审查工作台' : '30 秒建好，先免费审一份';
+  document.getElementById('f-name').style.display = m === 'login' ? 'none' : 'block';
+  document.getElementById('f-company').style.display = m === 'login' ? 'none' : 'block';
+  document.getElementById('submit').textContent = m === 'login' ? '登录' : '注册并开始';
+  err.textContent = '';
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => setMode(b.dataset.tab));
+if (location.hash === '#register') setMode('register');
+
+async function post(url, body){
+  const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || '请求失败');
+  return data;
+}
+
+document.getElementById('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const body = Object.fromEntries(fd.entries());
+  const btn = document.getElementById('submit');
+  btn.disabled = true;
+  try {
+    await post(mode === 'login' ? 'api/auth/login' : 'api/auth/register', body);
+    location.href = 'app';
+  } catch (ex) {
+    err.textContent = ex.message;
+    btn.disabled = false;
+  }
+};
+
+document.getElementById('demo').onclick = async () => {
+  err.textContent = '';
+  try {
+    await post('api/auth/login', {email:'demo@clauseguard.cn', password:'demo123456'});
+    location.href = 'app';
+  } catch (ex) {
+    err.textContent = '演示账号不可用：' + ex.message;
+  }
+};
+
+// 带 ?demo=1 进入时自动用演示账号登录（海报/截图/演示链接用）
+if (new URLSearchParams(location.search).has('demo')) {
+  document.getElementById('demo').click();
+}
+</script>
+</body>
+</html>

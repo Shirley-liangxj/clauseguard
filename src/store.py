@@ -1,0 +1,260 @@
+"""SQLite 持久层：用户、会话、审查历史、条款明细、Badcase。
+
+只用标准库 sqlite3 —— 这个项目的重点是产品闭环，不是选型炫技；
+换成 Postgres 只需要替换这一个文件。
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+DB_PATH = Path(__file__).resolve().parents[1] / "data" / "clauseguard.db"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id          TEXT PRIMARY KEY,
+    email       TEXT UNIQUE NOT NULL,
+    name        TEXT NOT NULL,
+    company     TEXT,
+    role        TEXT,
+    pw_hash     TEXT NOT NULL,
+    created_at  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token       TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    created_at  REAL NOT NULL,
+    expires_at  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS reviews (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT,
+    title       TEXT NOT NULL,
+    vendor      TEXT,
+    source      TEXT,              -- sample / upload / paste
+    doc_type    TEXT,
+    chars       INTEGER,
+    verdict     TEXT,              -- sign / negotiate / reject / insufficient
+    risk_score  INTEGER,
+    total       INTEGER,
+    high        INTEGER,
+    mid         INTEGER,
+    low         INTEGER,
+    mode        TEXT,              -- llm / keyword
+    elapsed_ms  INTEGER,
+    text        TEXT,              -- 原文（便于"重新审查"）
+    report      TEXT,              -- 完整 JSON
+    created_at  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS review_items (
+    id          TEXT PRIMARY KEY,
+    review_id   TEXT NOT NULL,
+    rule_id     TEXT,
+    layer       TEXT,
+    severity    TEXT,
+    quote       TEXT,
+    signals     TEXT,
+    suggestion  TEXT,
+    kept        INTEGER DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS badcases (
+    id          TEXT PRIMARY KEY,
+    review_id   TEXT,
+    rule_id     TEXT,
+    kind        TEXT,              -- miss / false_positive
+    note        TEXT,
+    created_at  REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_reviews_user ON reviews(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_items_review ON review_items(review_id);
+"""
+
+
+def connect() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    return conn
+
+
+def init_db() -> None:
+    with connect() as conn:
+        conn.executescript(SCHEMA)
+
+
+def _uid() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+# ------------------------------------------------------------------ 用户 / 会话
+
+def create_user(email: str, name: str, pw_hash: str, company: str = "", role: str = "") -> dict:
+    uid = _uid()
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO users (id,email,name,company,role,pw_hash,created_at) VALUES (?,?,?,?,?,?,?)",
+            (uid, email.lower().strip(), name, company, role, pw_hash, time.time()),
+        )
+    return get_user(uid)
+
+
+def get_user_by_email(email: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM users WHERE email = ?", (email.lower().strip(),)).fetchone()
+    return dict(row) if row else None
+
+
+def get_user(uid: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+    return dict(row) if row else None
+
+
+def count_users() -> int:
+    with connect() as conn:
+        return conn.execute("SELECT COUNT(*) c FROM users").fetchone()["c"]
+
+
+def create_session(user_id: str, days: int = 14) -> str:
+    token = uuid.uuid4().hex
+    now = time.time()
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO sessions (token,user_id,created_at,expires_at) VALUES (?,?,?,?)",
+            (token, user_id, now, now + days * 86400),
+        )
+    return token
+
+
+def user_by_token(token: str) -> dict | None:
+    if not token:
+        return None
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id "
+            "WHERE s.token = ? AND s.expires_at > ?",
+            (token, time.time()),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def delete_session(token: str) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+
+
+# ------------------------------------------------------------------ 审查记录
+
+def save_review(user_id: str | None, payload: dict[str, Any]) -> str:
+    rid = _uid()
+    now = time.time()
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO reviews
+               (id,user_id,title,vendor,source,doc_type,chars,verdict,risk_score,total,high,mid,low,
+                mode,elapsed_ms,text,report,created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                rid, user_id, payload["title"], payload.get("vendor", ""), payload.get("source", ""),
+                payload.get("doc_type", ""), payload.get("chars", 0), payload.get("verdict", ""),
+                payload.get("risk_score", 0), payload.get("total", 0), payload.get("high", 0),
+                payload.get("mid", 0), payload.get("low", 0), payload.get("mode", "keyword"),
+                payload.get("elapsed_ms", 0), payload.get("text", ""),
+                json.dumps(payload.get("report", {}), ensure_ascii=False), now,
+            ),
+        )
+        for it in payload.get("items", []):
+            conn.execute(
+                """INSERT INTO review_items (id,review_id,rule_id,layer,severity,quote,signals,suggestion,kept)
+                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                (
+                    _uid(), rid, it.get("rule_id", ""), it.get("layer", ""), it.get("severity", ""),
+                    it.get("quote", ""), json.dumps(it.get("signals", []), ensure_ascii=False),
+                    it.get("suggestion", ""), 1 if it.get("kept", True) else 0,
+                ),
+            )
+    return rid
+
+
+def list_reviews(user_id: str, limit: int = 50) -> list[dict]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id,title,vendor,source,doc_type,verdict,risk_score,total,high,mode,created_at "
+            "FROM reviews WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
+            (user_id, limit),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_review(rid: str, user_id: str | None = None) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM reviews WHERE id = ?", (rid,)).fetchone()
+        if not row:
+            return None
+        if user_id and row["user_id"] not in (None, user_id):
+            return None
+        review = dict(row)
+        items = conn.execute(
+            "SELECT rule_id,layer,severity,quote,signals,suggestion,kept FROM review_items WHERE review_id = ?",
+            (rid,),
+        ).fetchall()
+    review["report"] = json.loads(review.get("report") or "{}")
+    review["items"] = [
+        {**dict(i), "signals": json.loads(i["signals"] or "[]")} for i in items
+    ]
+    return review
+
+
+def delete_review(rid: str, user_id: str) -> bool:
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM reviews WHERE id = ? AND user_id = ?", (rid, user_id))
+        conn.execute("DELETE FROM review_items WHERE review_id = ?", (rid,))
+    return cur.rowcount > 0
+
+
+def stats(user_id: str) -> dict:
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT COUNT(*) n, COALESCE(SUM(total),0) hits, COALESCE(SUM(high),0) high,
+                      COALESCE(AVG(risk_score),0) avg_score
+               FROM reviews WHERE user_id = ?""",
+            (user_id,),
+        ).fetchone()
+        by_verdict = conn.execute(
+            "SELECT verdict, COUNT(*) c FROM reviews WHERE user_id = ? GROUP BY verdict", (user_id,)
+        ).fetchall()
+    return {
+        "reviews": row["n"], "hits": row["hits"], "high": row["high"],
+        "avg_score": round(row["avg_score"] or 0),
+        "by_verdict": {r["verdict"]: r["c"] for r in by_verdict},
+    }
+
+
+# ------------------------------------------------------------------ Badcase
+
+def add_badcase(review_id: str, rule_id: str, kind: str, note: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO badcases (id,review_id,rule_id,kind,note,created_at) VALUES (?,?,?,?,?,?)",
+            (_uid(), review_id, rule_id, kind, note, time.time()),
+        )
+
+
+def list_badcases(limit: int = 50) -> list[dict]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT b.*, r.title FROM badcases b LEFT JOIN reviews r ON r.id = b.review_id "
+            "ORDER BY b.created_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]

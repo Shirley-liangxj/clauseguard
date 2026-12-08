@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工作台 · ClauseGuard</title>
+<link rel="stylesheet" href="static/css/app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="side" id="side">
+    <div class="logo"><span class="logo-mark">C</span>ClauseGuard</div>
+    <a data-nav="dashboard"><span class="ico">▦</span>工作台</a>
+    <a data-nav="new"><span class="ico">＋</span>新建审查</a>
+    <a data-nav="rules"><span class="ico">▤</span>规则库</a>
+    <a data-nav="eval"><span class="ico">◎</span>评测与 Badcase</a>
+    <a data-nav="settings"><span class="ico">⚙</span>设置</a>
+    <div class="grow"></div>
+    <a href="./" target="_blank"><span class="ico">↗</span>官网</a>
+    <div class="user">
+      <div class="avatar" id="avatar">—</div>
+      <div style="min-width:0">
+        <div id="uname" style="font-size:13px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">—</div>
+        <div id="ucomp" style="font-size:11.5px;color:#7E8C97;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">—</div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <h2 id="page-title">工作台</h2>
+      <div class="sp"></div>
+      <span class="tag tag-neutral" id="llm-tag" style="display:none"></span>
+      <button class="btn btn-sm" id="btn-logout">退出</button>
+    </div>
+    <div class="content" id="view"></div>
+  </main>
+</div>
+
+<div class="modal-bg" id="modal-bg"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="static/js/app.js"></script>
+</body>
+</html>
