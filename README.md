@@ -1,5 +1,7 @@
 # ClauseGuard · SaaS 服务协议分层条款审查器（采购方视角）
 
+> **在线演示：http://47.116.143.103/clauseguard/**（点左边任意一份样例即可跑，约 20 秒）
+>
 > 把一份几十页的 SaaS 服务协议拆成 **4 层条款**，逐层标出对采购方不利的写法，
 > 最后收敛成一句能拍板的话：**这份合同能不能签、先谈哪几条**。
 
@@ -144,12 +146,28 @@ clauseguard/
 │   ├── serve.py        一条命令起服务
 │   ├── eval.py         评测：两档对比 + 报告
 │   ├── clean_raw.py    原始文本清洗
-│   └── screenshot.py   Chrome headless 批量出图
+│   ├── screenshot.py   Chrome headless 批量出图
+│   ├── deploy_aliyun.py  一键部署到 Linux（venv + systemd）
+│   └── deploy_nginx.py   子路径反代（复用 80 端口，不动安全组）
 ├── data/
 │   ├── contracts/      3 份真实协议 + 人工标注
 │   └── reports/        评测结果与审查报告（产物，不入库）
 └── docs/               产品定义 / 规则库 / 标注规范 / 评测 / 界面 / 面试素材
 ```
+
+## 6.5 部署（这台机器上实际跑的方式）
+
+没有域名、没有备案，所以没有另开端口，而是**挂在已有 nginx 的 `/clauseguard/` 子路径下**：
+
+```bash
+CG_HOST=<ip> CG_PASS=<password> python scripts/deploy_aliyun.py   # 传代码 + venv + systemd
+CG_HOST=<ip> CG_PASS=<password> python scripts/deploy_nginx.py    # nginx 反代 + reload
+```
+
+- 服务由 systemd 托管（`systemctl status clauseguard`），崩溃自动重启
+- 公网模式下打开 `CLAUSEGUARD_PUBLIC=1`：LLM 精修限量（全局 120 次/天、单 IP 6 次/小时），
+  纯关键词模式不限量——**降级路径永远是免费的**，这是设计而不是巧合
+- 密码只走环境变量，不进仓库
 
 ## 7. 已知限制
 

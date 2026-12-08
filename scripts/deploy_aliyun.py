@@ -1,0 +1,115 @@
+"""把项目部署到远端 Linux 服务器（一次装好，重复执行即更新代码）。
+
+用法（密码只在环境变量里，不落盘、不进仓库）：
+    CG_HOST=1.2.3.4 CG_USER=root CG_PASS='***' python scripts/deploy_aliyun.py
+
+做四件事：
+1. 打包本地代码（排除 .git / 并行实验目录 / 截图）
+2. 上传到 /opt/clauseguard 并解包
+3. 首次部署时建 venv、装依赖、装 systemd 服务；之后只重启
+4. 本机 curl 验证 8000 端口已起来
+"""
+import io
+import os
+import tarfile
+import time
+from pathlib import Path
+
+import paramiko
+
+ROOT = Path(__file__).resolve().parents[1]
+HOST = os.environ.get("CG_HOST", "")
+USER = os.environ.get("CG_USER", "root")
+PASS = os.environ.get("CG_PASS", "")
+REMOTE = "/opt/clauseguard"
+EXCLUDE = {".git", "__pycache__", "node_modules", "docs/screenshots", "data/contracts_lead", "data/reports_lead"}
+
+
+def pack() -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for p in ROOT.rglob("*"):
+            rel = p.relative_to(ROOT).as_posix()
+            if any(rel == e or rel.startswith(e + "/") for e in EXCLUDE):
+                continue
+            if p.is_file() and p.suffix not in {".pyc", ".log"}:
+                tar.add(p, arcname=rel)
+    return buf.getvalue()
+
+
+def sh(client, cmd, timeout=180):
+    stdin, stdout, stderr = client.exec_command(cmd, timeout=timeout)
+    out = stdout.read().decode("utf-8", "replace")
+    err = stderr.read().decode("utf-8", "replace")
+    code = stdout.channel.recv_exit_status()
+    return code, out.strip(), err.strip()
+
+
+def main():
+    if not (HOST and PASS):
+        raise SystemExit("缺少 CG_HOST / CG_PASS 环境变量")
+
+    client = paramiko.SSHClient()
+    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    client.connect(HOST, port=22, username=USER, password=PASS, timeout=20)
+    print(f"[ok] 已登录 {USER}@{HOST}")
+
+    code, out, _ = sh(client, "cat /etc/os-release | head -2; python3 -V; nproc; free -m | head -2")
+    print("[系统]\n" + out)
+
+    data = pack()
+    print(f"[pack] {len(data)/1024/1024:.1f} MB")
+
+    sh(client, f"mkdir -p {REMOTE}")
+    sftp = client.open_sftp()
+    with sftp.file("/tmp/clauseguard.tar.gz", "wb") as f:
+        f.write(data)
+    sftp.close()
+    print("[ok] 已上传")
+
+    code, out, err = sh(client, f"cd {REMOTE} && tar xzf /tmp/clauseguard.tar.gz && ls | head -20")
+    print("[ok] 已解包\n" + out)
+
+    code, out, _ = sh(client, f"test -d {REMOTE}/.venv && echo exists || echo missing")
+    if "missing" in out:
+        print("[setup] 首次部署：建虚拟环境并安装依赖（约 1 分钟）")
+        code, out, err = sh(
+            client,
+            f"cd {REMOTE} && python3 -m venv .venv && .venv/bin/pip -q install -U pip && "
+            f".venv/bin/pip -q install -r requirements.txt 2>&1 | tail -5; echo EXIT=$?",
+            timeout=600,
+        )
+        print(out or err)
+
+    unit = f"""[Unit]
+Description=ClauseGuard SaaS clause reviewer
+After=network.target
+
+[Service]
+WorkingDirectory={REMOTE}
+Environment=CLAUSEGUARD_PUBLIC=1
+ExecStart={REMOTE}/.venv/bin/python -m uvicorn web.app:app --host 0.0.0.0 --port 9000
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+"""
+    sftp = client.open_sftp()
+    with sftp.file("/etc/systemd/system/clauseguard.service", "w") as f:
+        f.write(unit)
+    sftp.close()
+
+    code, out, _ = sh(client, "systemctl daemon-reload && systemctl enable -q clauseguard && systemctl restart clauseguard && sleep 3 && systemctl is-active clauseguard")
+    print("[service]", out)
+
+    code, out, _ = sh(client, "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9000/")
+    print("[verify] 本机访问 8000 →", out)
+
+    code, out, _ = sh(client, "python3 -c \"import socket;s=socket.socket();s.bind(('0.0.0.0',9000));print('bind ok')\" 2>&1 | tail -1")
+    print("[note]", out or "端口被服务占用（正常）")
+    client.close()
+
+
+if __name__ == "__main__":
+    main()

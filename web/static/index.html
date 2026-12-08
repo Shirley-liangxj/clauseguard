@@ -436,7 +436,7 @@ function toast(msg){
 /* ---------------- 启动 ---------------- */
 async function boot(){
   try{
-    const h = await (await fetch("/api/health")).json();
+    const h = await (await fetch("api/health")).json();
     STATE.health = h;
     $("#llm-status").innerHTML = h.llm
       ? `<span class="dot on"></span>精修已连接 · <b>${esc(h.model)}</b>`
@@ -444,7 +444,7 @@ async function boot(){
   }catch(e){ $("#llm-status").innerHTML = `<span class="dot off"></span>服务未就绪`; }
 
   try{
-    const s = await (await fetch("/api/samples")).json();
+    const s = await (await fetch("api/samples")).json();
     STATE.samples = s.samples;
     $("#samples").innerHTML = s.samples.map(x => `
       <button class="sample" data-id="${esc(x.id)}">
@@ -461,7 +461,7 @@ async function boot(){
 async function loadSample(id, btn){
   document.querySelectorAll(".sample").forEach(b => b.classList.remove("active"));
   if(btn) btn.classList.add("active");
-  const r = await (await fetch("/api/sample/" + encodeURIComponent(id))).json();
+  const r = await (await fetch("api/sample/" + encodeURIComponent(id))).json();
   $("#doc").value = r.text;
   review({sample_id: id});
 }
@@ -474,7 +474,7 @@ async function review(body){
   try{
     const payload = body || {text: $("#doc").value, refine: $("#refine").checked};
     if(!body) payload.refine = $("#refine").checked;
-    const res = await fetch("/api/review", {
+    const res = await fetch("api/review", {
       method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify(payload)
     });
@@ -669,7 +669,7 @@ async function renderEval(){
   const el = $("#p-eval");
   el.innerHTML = `<div class="note">正在加载评测数据…</div>`;
   let e;
-  try{ e = await (await fetch("/api/eval")).json(); }
+  try{ e = await (await fetch("api/eval")).json(); }
   catch(err){ el.innerHTML = `<div class="note">评测数据加载失败。运行 <code>python scripts/eval.py</code> 生成。</div>`; return; }
   if(!e.available){
     el.innerHTML = `<div class="note">还没有评测结果。运行 <code>python scripts/eval.py</code> 生成。</div>`;
@@ -725,7 +725,7 @@ async function renderRules(){
   const el = $("#p-rules");
   if(RULES_CACHE){ el.innerHTML = RULES_CACHE; return; }
   try{
-    const r = await (await fetch("/api/rules")).json();
+    const r = await (await fetch("api/rules")).json();
     const html = r.layers.map(L => {
       const items = r.rules.filter(x => x.layer === L.code).map(x => `
         <tr>
@@ -801,7 +801,7 @@ function uploadFile(file){
     const b64 = String(reader.result).split(",")[1];
     const btn = $("#run"); btn.disabled = true; btn.innerHTML = `<span class="spinner"></span>解析中…`;
     try{
-      const res = await fetch("/api/review_upload", {
+      const res = await fetch("api/review_upload", {
         method:"POST", headers:{"Content-Type":"application/json"},
         body: JSON.stringify({filename:file.name, data_b64:b64, refine:$("#refine").checked})
       });

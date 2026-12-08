@@ -12,11 +12,12 @@
 """
 import base64
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -41,6 +42,44 @@ REPORT_DIR = ROOT / "data" / "reports"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 app = FastAPI(title="ClauseGuard", docs_url="/api/docs", openapi_url="/api/openapi.json")
+
+# ---------------------------------------------------------------- 公网演示保护
+# 部署到公网时打开 CLAUSEGUARD_PUBLIC=1：LLM 精修是有成本的，防止被刷额度。
+# 纯关键词模式（refine=false）永远不限量——它是免费的，也是降级方案。
+PUBLIC_DEMO = os.environ.get("CLAUSEGUARD_PUBLIC", "0") == "1"
+LLM_DAILY_CAP = int(os.environ.get("CLAUSEGUARD_LLM_DAILY", "120"))
+LLM_IP_PER_HOUR = int(os.environ.get("CLAUSEGUARD_LLM_IP_HOUR", "6"))
+_usage = {"day": "", "total": 0, "ip": {}}   # 进程内计数，重启即清零
+
+
+def _guard_llm(request: Request, refine: bool) -> None:
+    """公网演示下限制 LLM 精修的调用量；本地开发不受影响。"""
+    if not PUBLIC_DEMO or not refine:
+        return
+    today = time.strftime("%Y-%m-%d")
+    hour = time.strftime("%Y-%m-%d %H")
+    if _usage["day"] != today:                       # 跨天清零
+        _usage.update(day=today, total=0, ip={})
+    ip = (request.client.host if request.client else "?")
+    hour_key = f"{ip}|{hour}"
+    if _usage["total"] >= LLM_DAILY_CAP:
+        raise HTTPException(
+            429,
+            f"今天这份演示的 LLM 精修额度（{LLM_DAILY_CAP} 次）用完了。"
+            "把「启用 LLM 精修」关掉即可继续审查（纯关键词模式，免费、不限量），"
+            "或者明天再来。",
+        )
+    if _usage["ip"].get(hour_key, 0) >= LLM_IP_PER_HOUR:
+        raise HTTPException(
+            429,
+            f"这个 IP 一小时内已经精修 {LLM_IP_PER_HOUR} 次了，先歇会儿。"
+            "关掉「启用 LLM 精修」可以继续用纯关键词模式。",
+        )
+    _usage["total"] += 1
+    _usage["ip"][hour_key] = _usage["ip"].get(hour_key, 0) + 1
+    if len(_usage["ip"]) > 500:                      # 简单的内存清理
+        _usage["ip"] = {k: v for k, v in _usage["ip"].items() if k.endswith(hour)}
+
 
 # ---------------------------------------------------------------- 样例合同
 
@@ -153,7 +192,8 @@ def sample(sample_id: str):
 
 
 @app.post("/api/review")
-def review(req: ReviewRequest):
+def review(req: ReviewRequest, request: Request):
+    _guard_llm(request, req.refine)
     text = req.text or ""
     if req.sample_id:
         p = RAW_DIR / f"{req.sample_id}.txt"
@@ -167,7 +207,8 @@ def review(req: ReviewRequest):
 
 
 @app.post("/api/review_upload")
-def review_upload(req: UploadRequest):
+def review_upload(req: UploadRequest, request: Request):
+    _guard_llm(request, req.refine)
     suffix = Path(req.filename).suffix.lower()
     if suffix not in {".txt", ".md", ".docx", ".pdf", ".text"}:
         raise HTTPException(400, f"不支持 {suffix or '该'} 格式，请上传 .txt/.md/.docx/.pdf")
