@@ -22,7 +22,7 @@ HOST = os.environ.get("CG_HOST", "")
 USER = os.environ.get("CG_USER", "root")
 PASS = os.environ.get("CG_PASS", "")
 REMOTE = "/opt/clauseguard"
-EXCLUDE = {".git", "__pycache__", "node_modules", "docs/screenshots", "data/contracts_lead", "data/reports_lead"}
+EXCLUDE = {".git", "__pycache__", "node_modules", "docs/screenshots", "data/contracts_lead", "data/reports_lead", "_shots"}
 
 
 def pack() -> bytes:
