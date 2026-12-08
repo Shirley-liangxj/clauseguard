@@ -1,0 +1,104 @@
+"""结论引擎：把「一堆命中的条款」收敛成一句能拍板的话。
+
+产品定义里 L1 的输出要求是「一页摘要：能不能签 / 三个风险点 / 必谈条款」。
+关键词命中数量本身不是结论——采购负责人要的是「这份合同要不要签、先谈哪几条」。
+
+判定口径（全部公开，面试可解释）：
+  风险分 = 15×高 + 6×中 + 2×低（封顶 100，分数越高越危险）
+  高 ≥ 3          → 不建议直接签，先谈
+  高 1–2          → 有保留签署
+  高 0 且 中 ≥ 2  → 可签署，留意中风险
+  其余            → 风险较低
+
+分级只是「初筛结论」，不是法律意见——报告和界面都必须写明这一点。
+"""
+from .rules import SEVERITY_ORDER
+from .taxonomy import LAYERS, layer_name
+
+# 与钱、数据直接相关，必须进谈判议程的规则（PM 视角的「不谈就亏」清单）
+MUST_TALK = {"R01", "R02", "R03", "R09", "R11", "R15", "R16", "R17"}
+
+_WEIGHT = {"high": 15, "medium": 6, "low": 2}
+
+_VERDICT = {
+    "insufficient": {
+        "code": "insufficient",
+        "label": "无法给出签署结论",
+        "advice": "上传的不是采购主协议（客户协议/MSA），先补齐文档再判断能不能签；"
+                  "下面的结果是这份文档自身的条款画像。",
+    },
+    "reject": {
+        "code": "reject",
+        "label": "不建议按现文本签署",
+        "advice": "先就下面的高风险条款书面谈判，谈不动则暂缓采购。",
+    },
+    "negotiate": {
+        "code": "negotiate",
+        "label": "有保留签署",
+        "advice": "高风险条款需拿到供应商书面让步（补充协议/邮件确认）后再签。",
+    },
+    "caution": {
+        "code": "caution",
+        "label": "风险可控，可签署",
+        "advice": "无高风险项，建议留存中风险清单，下一轮续约时一并谈。",
+    },
+    "pass": {
+        "code": "pass",
+        "label": "风险较低",
+        "advice": "常规法务复核即可，无需专门谈判。",
+    },
+}
+
+
+def summarize(findings: list[dict], doc_type: str | None = None) -> dict:
+    """产出 L1 层需要的全部结论数据。
+
+    doc_type 不是采购主协议时（ToS/DPA/SLA/Order Form/未识别），
+    结论必须变成「信息不足」——拿着终端用户条款谈「能不能签」是产品级错误：
+    真正该提醒用户的是「你上传错文件了」，而不是给一个假的签署建议。
+    """
+    counts = {"high": 0, "medium": 0, "low": 0}
+    for f in findings:
+        counts[f["severity"]] += 1
+
+    risk_score = min(100, sum(_WEIGHT[s] * n for s, n in counts.items()))
+
+    if doc_type is not None and doc_type != "customer-agreement":
+        v = _VERDICT["insufficient"]
+    elif counts["high"] >= 3:
+        v = _VERDICT["reject"]
+    elif counts["high"] >= 1:
+        v = _VERDICT["negotiate"]
+    elif counts["medium"] >= 2:
+        v = _VERDICT["caution"]
+    else:
+        v = _VERDICT["pass"]
+
+    ordered = sorted(findings, key=lambda f: (SEVERITY_ORDER[f["severity"]], f["rule_id"]))
+    return {
+        "verdict": v,
+        "risk_score": risk_score,
+        "counts": counts,
+        "total": len(findings),
+        "top3": ordered[:3],
+        "must_talk": [f for f in ordered if f["rule_id"] in MUST_TALK],
+        "by_layer": by_layer(findings),
+    }
+
+
+def by_layer(findings: list[dict]) -> list[dict]:
+    """按 L1–L4 汇总，界面画分层风险条用。"""
+    out = []
+    for code in sorted(LAYERS, key=lambda c: LAYERS[c]["order"]):
+        group = [f for f in findings if f["layer"] == code]
+        sev = {"high": 0, "medium": 0, "low": 0}
+        for f in group:
+            sev[f["severity"]] += 1
+        out.append({
+            "layer": code,
+            "name": layer_name(code),
+            "desc": LAYERS[code]["desc"],
+            "counts": sev,
+            "total": len(group),
+        })
+    return out

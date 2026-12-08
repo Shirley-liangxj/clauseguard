@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "contract_id": "asana-terms",
+  "doc_type": "user-tos",
+  "doc_type_warning": "End-user ToS. Buyer-facing clauses (auto-renewal, pricing, SLA, DPA, data-processing) live in the separate 'Customer Agreement', NOT in this document — a buyer-side review on this doc alone is incomplete.",
+  "annotated_at": "2026-12-08",
+  "annotator": "LLM-assisted human annotation (PM), to be spot-checked",
+  "findings": [
+    {
+      "rule_id": "R05",
+      "location": "§12.1 Modifications to the Service; §5 License",
+      "quote": "We reserve the right at any time to modify or discontinue, temporarily or permanently, the Service ... with or without notice.",
+      "note": "单方变更/停用服务，且明确无需通知。§5 又写 license 'revocable at any time, in its sole discretion'，双重放大。"
+    },
+    {
+      "rule_id": "R15",
+      "location": "§9 Warranties, Disclaimer, and Limitation of Liability",
+      "quote": "IN ANY EVENT, OUR AGGREGATE LIABILITY WILL NOT EXCEED $100.",
+      "note": "责任上限仅 100 美元（固定值，远低于 12 个月订阅费），对采购方极不利。"
+    },
+    {
+      "rule_id": "R16",
+      "location": "§9 Warranties, Disclaimer, and Limitation of Liability",
+      "quote": "IN NO EVENT SHALL ASANA ... BE LIABLE ... FOR ANY INDIRECT, SPECIAL, INCIDENTAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES (INCLUDING ... LOSS OF PROFITS, LOSS OF DATA, LOSS OF USE ...).",
+      "note": "排除间接/后果性/惩罚性赔偿，明确列明利润损失、数据损失、使用中断损失。"
+    },
+    {
+      "rule_id": "R17",
+      "location": "§5 License; §6.5 Acceptable Use Violations",
+      "quote": "Asana may revoke this license at any time, in its sole discretion. ... we may suspend or terminate your access to the Service ... without any liability to us.",
+      "note": "供应商可随时吊销许可/暂停/终止，无对价、无责任。"
+    },
+    {
+      "rule_id": "R18",
+      "location": "§12.2 Controlling Law",
+      "quote": "These Terms will be governed by the laws of California ...",
+      "note": "争议适用加州法律（供应商所在地），对中方采购方不利，属低风险提示项。"
+    }
+  ]
+}

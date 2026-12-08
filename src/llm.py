@@ -1,0 +1,177 @@
+"""LLM 精修接口（火山方舟 / 豆包，OpenAI 兼容协议）。
+
+核心思路：关键词预筛保证高召回（不漏），LLM 精修保证高精确（删误报）。
+本模块只做「过滤误报」——把预筛出的候选逐条交给豆包判断是否真实存在该风险。
+
+配置优先级：环境变量 > config.local.json > 内置默认值。
+- 环境变量：CLAUSEGUARD_LLM_KEY / CLAUSEGUARD_LLM_MODEL / CLAUSEGUARD_LLM_BASE_URL
+- config.local.json（项目根目录，已 gitignore）：{"api_key":"...","model":"...","base_url":"..."}
+无 Key 时自动退回「离线透传」，流水线照跑，只是不删误报。
+"""
+import json
+import os
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+_LOCAL_CFG = _ROOT / "config.local.json"
+
+_DEFAULT = {
+    "provider": "volcengine",
+    "api_key": "",
+    "model": "doubao-1-5-pro-32k-250115",
+    "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+}
+
+
+def _load_config() -> dict:
+    cfg = dict(_DEFAULT)
+    if _LOCAL_CFG.exists():
+        try:
+            data = json.loads(_LOCAL_CFG.read_text(encoding="utf-8"))
+            for k in ("api_key", "model", "base_url", "provider"):
+                if data.get(k):
+                    cfg[k] = data[k]
+        except Exception:
+            pass
+    # 环境变量优先级最高
+    for env, key in (
+        ("CLAUSEGUARD_LLM_KEY", "api_key"),
+        ("CLAUSEGUARD_LLM_MODEL", "model"),
+        ("CLAUSEGUARD_LLM_BASE_URL", "base_url"),
+    ):
+        if os.environ.get(env):
+            cfg[key] = os.environ[env]
+    return cfg
+
+
+def llm_available() -> bool:
+    """是否已配置可用的 API Key。"""
+    return bool(_load_config()["api_key"])
+
+
+def _call(cfg: dict, system: str, user: str) -> str:
+    url = cfg["base_url"].rstrip("/") + "/chat/completions"
+    payload = {
+        "model": cfg["model"],
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        "temperature": 0.0,
+        "stream": False,
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {cfg['api_key']}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=90) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")
+        raise RuntimeError(f"LLM HTTP {e.code}: {detail[:500]}") from e
+    return body["choices"][0]["message"]["content"]
+
+
+def _parse_decisions(content: str):
+    """从模型回复里稳健地抠出 JSON（容忍 ```json 围栏、前后废话）。"""
+    text = content.strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:]
+        text = text.strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        return None
+    try:
+        data = json.loads(text[start : end + 1])
+        return data.get("decisions")
+    except Exception:
+        return None
+
+
+def _decide(candidates: list[dict], doc_type: str = "") -> list[dict] | None:
+    """把候选条款成批送给 LLM 判断，返回 decisions 列表；任何失败都返回 None。"""
+    cfg = _load_config()
+    if not cfg["api_key"]:
+        return None
+
+    items = [
+        {
+            "rule_id": c["rule_id"],
+            "name": c["name"],
+            # 用比展示引文更宽的上下文：判断误报要看得到「豁免句/但书」，
+            # 只给 220 字的短引文会把「责任上限」这类条款的但书切掉，导致真阳性被删。
+            "quote": (c.get("context") or c["quote"])[:700],
+        }
+        for c in candidates
+    ]
+    system = (
+        "你是资深采购方法务，帮助采购方审查 SaaS 服务协议。"
+        "下面给出一批「关键词引擎预筛」出的候选风险条款，请你逐条判断是否**真实存在**该风险。"
+        "关键词命中但语境不符的，要判为误报（keep=false）。"
+        "例如：quote 讲的是『客户自行使用 AI 功能』，就不算『客户数据被用于训练』；"
+        "quote 讲的是『供应商对自己知识产权的所有权』，就不算『客户数据归属不清』。"
+    )
+    user = (
+        f"文档类型：{doc_type or '未知'}\n"
+        f"候选条款（JSON）：\n{json.dumps(items, ensure_ascii=False)}\n\n"
+        "只输出一个 JSON 对象，格式："
+        '{"decisions":[{"rule_id":"R09","keep":false,"reason":"一句话中文理由"}]}'
+    )
+
+    try:
+        decisions = _parse_decisions(_call(cfg, system, user))
+    except Exception as exc:  # 网络/鉴权/解析失败都不致命：透传保召回
+        print(f"[llm] 精修失败，已透传关键词结果：{exc}")
+        return None
+    if not decisions:
+        return None
+    return [d for d in decisions if isinstance(d, dict) and d.get("rule_id")]
+
+
+def refine_detailed(candidates: list[dict], doc_type: str = "") -> dict:
+    """带理由的精修，供 Web 界面展示「为什么这条被删掉」。
+
+    返回 {"findings": 保留项, "dropped": [{rule_id,name,reason}], "used_llm": bool}。
+    无 Key / 调用失败时 used_llm=False 且全部保留（宁多勿漏）。
+    """
+    if not candidates:
+        return {"findings": [], "dropped": [], "used_llm": False}
+
+    decisions = _decide(candidates, doc_type)
+    if decisions is None:
+        return {"findings": candidates, "dropped": [], "used_llm": False}
+
+    keep = {d["rule_id"] for d in decisions if d.get("keep")}
+    reasons = {d["rule_id"]: d.get("reason", "") for d in decisions}
+
+    kept, dropped = [], []
+    for c in candidates:
+        if c["rule_id"] in keep:
+            kept.append(c)
+        else:
+            dropped.append({
+                "rule_id": c["rule_id"],
+                "name": c["name"],
+                "severity": c["severity"],
+                "layer": c["layer"],
+                "subclass": c.get("subclass", ""),
+                "quote": c["quote"],
+                "reason": reasons.get(c["rule_id"], "模型判定为误报"),
+            })
+    if dropped:
+        print(f"[llm] 精修删除误报 {len(dropped)} 条：{', '.join(d['rule_id'] for d in dropped)}")
+    return {"findings": kept, "dropped": dropped, "used_llm": True}
+
+
+def refine(candidates: list[dict], doc_type: str = "") -> list[dict]:
+    """对关键词候选做 LLM 精修，过滤误报。无 Key 或调用失败时透传（宁多勿漏）。"""
+    return refine_detailed(candidates, doc_type)["findings"]

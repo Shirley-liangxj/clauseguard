@@ -1,0 +1,50 @@
+[
+  {
+    "id": "microsoft-services-agreement",
+    "title": "Microsoft Services Agreement",
+    "vendor": "Microsoft",
+    "audience": "consumer",
+    "doc_type": "ToS",
+    "language": "en",
+    "url": "https://www.microsoft.com/en-us/servicesagreement",
+    "final_url": "https://www.microsoft.com/en-us/servicesagreement",
+    "fetched_at": "2026-12-08",
+    "file": "data/contracts/raw/microsoft-services-agreement.txt",
+    "sha256": "f2551fa8e8d6a5c9ffda99b19ef97574cacaa10e13d702aec16665dec1052e1b",
+    "bytes": 86014,
+    "lines": 490,
+    "notes": "Consumer terms, kept per task instruction. web_fetch output (markdown), copied from spill file. Boilerplate (fetch header + nav menu line) removed via scripts/clean_raw.py; content now starts at 'Published:' date line and includes the full body."
+  },
+  {
+    "id": "asana-terms",
+    "title": "Asana User Terms of Service",
+    "vendor": "Asana",
+    "audience": "consumer",
+    "doc_type": "ToS",
+    "language": "en",
+    "url": "https://asana.com/terms",
+    "final_url": "https://asana.com/terms",
+    "fetched_at": "2026-12-08",
+    "file": "data/contracts/raw/asana-terms.txt",
+    "sha256": "907baccd653be3a7c6b791c77002d4e5a956511cde0bc68503099957dba34da1",
+    "bytes": 25655,
+    "lines": 171,
+    "notes": "User (not subscription) ToS, effective 2024-01-01. Fetched by subagent via web_fetch; boilerplate already stripped. Buyer-side note: this is the user-level ToS, not the master subscription agreement — but termination/liability/paid-plan auto-renewal clauses are still present and reviewable."
+  },
+  {
+    "id": "zoom-terms",
+    "title": "Zoom 服务条款",
+    "vendor": "Zoom",
+    "audience": "business",
+    "doc_type": "customer-agreement",
+    "language": "zh",
+    "url": "https://www.zoom.com/zh-cn/trust/terms/",
+    "final_url": "https://www.zoom.com/zh-cn/trust/terms/",
+    "fetched_at": "2026-12-08",
+    "file": "data/contracts/raw/zoom-terms.txt",
+    "sha256": "2ad1c959e99ddd3df633b117d6d2e328ca97a8989928a38eccbca6516c7807ea",
+    "bytes": 72194,
+    "lines": 342,
+    "notes": "Zoom 服务条款中文版，生效 2023-08-11。标题为『服务条款』但实质是自助采购主协议：含 §12 费用/涨价、§14 自动续订/终止、§15 修改、§26 责任限制、§33.3 管辖全套采购方关键条款。最对口的 B2B 中文样例，已人工标注 8 条命中（R01/R02/R03/R05/R15/R16/R17/R18）。"
+  }
+]

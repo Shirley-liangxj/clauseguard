@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClauseGuard · SaaS 协议分层条款审查器</title>
+<style>
+:root{
+  --paper:#f4f1ea; --paper-2:#fffdf7; --paper-3:#ece8de;
+  --ink:#17160f; --ink-2:#4a453a; --ink-3:#8b8477;
+  --rule:rgba(23,22,15,.13); --rule-2:rgba(23,22,15,.07);
+  --red:#a12a25; --red-bg:#f6e7e4;
+  --amber:#9a6a17; --amber-bg:#f8efdd;
+  --olive:#4c6b46; --olive-bg:#eaf0e6;
+  --navy:#1d3450;
+  --serif:"Songti SC","Noto Serif SC","Source Han Serif SC",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; background:var(--paper); color:var(--ink);
+  font-family:var(--sans); font-size:14px; line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+::selection{background:rgba(161,42,37,.16)}
+
+/* ---------------- 顶栏 ---------------- */
+.topbar{
+  display:flex; align-items:center; justify-content:space-between;
+  padding:0 22px; height:58px; background:var(--paper-2);
+  border-bottom:1px solid var(--rule);
+  position:sticky; top:0; z-index:30;
+}
+.brand{display:flex; align-items:baseline; gap:11px}
+.brand .mark{
+  font-family:var(--serif); font-size:19px; letter-spacing:.02em; font-weight:600;
+}
+.brand .mark em{color:var(--red); font-style:normal}
+.brand .tag{
+  font-size:11.5px; color:var(--ink-3); letter-spacing:.06em;
+  border-left:1px solid var(--rule); padding-left:11px;
+}
+.status{display:flex; align-items:center; gap:16px; font-size:12px; color:var(--ink-3)}
+.dot{width:6px; height:6px; border-radius:50%; display:inline-block; margin-right:6px}
+.dot.on{background:var(--olive)} .dot.off{background:var(--amber)}
+.status b{color:var(--ink-2); font-weight:600}
+
+/* ---------------- 布局 ---------------- */
+.workspace{display:grid; grid-template-columns:392px 1fr; height:calc(100vh - 58px)}
+.pane{overflow-y:auto; min-height:0}
+.pane-input{
+  border-right:1px solid var(--rule); background:var(--paper-2);
+  padding:22px 22px 40px; display:flex; flex-direction:column; gap:18px;
+}
+.pane-report{padding:0 0 60px}
+.label{
+  font-size:10.5px; letter-spacing:.16em; text-transform:uppercase;
+  color:var(--ink-3); font-weight:600; font-family:var(--sans);
+  display:flex; align-items:center; gap:8px;
+}
+.label::after{content:""; flex:1; height:1px; background:var(--rule-2)}
+
+/* ---------------- 输入区 ---------------- */
+.samples{display:flex; flex-direction:column; gap:7px}
+.sample{
+  display:flex; align-items:center; gap:10px; padding:9px 11px; cursor:pointer;
+  border:1px solid var(--rule); border-radius:3px; background:transparent;
+  transition:.15s; text-align:left; font-family:inherit; color:inherit; width:100%;
+}
+.sample:hover{border-color:var(--ink-3); background:var(--paper)}
+.sample.active{border-color:var(--navy); background:#eef2f7}
+.sample .v{font-family:var(--mono); font-size:10px; color:var(--ink-3); letter-spacing:.04em}
+.sample .n{font-size:13px; font-weight:500}
+.sample .meta{margin-left:auto; font-size:10.5px; color:var(--ink-3); white-space:nowrap}
+
+textarea#doc{
+  width:100%; min-height:186px; resize:vertical; padding:12px 13px;
+  font-family:var(--mono); font-size:11.5px; line-height:1.75; color:var(--ink-2);
+  background:var(--paper); border:1px solid var(--rule); border-radius:3px;
+  outline:none; transition:.15s;
+}
+textarea#doc:focus{border-color:var(--ink-3); background:var(--paper-2)}
+
+.drop{
+  border:1px dashed var(--rule); border-radius:3px; padding:14px;
+  text-align:center; font-size:12px; color:var(--ink-3); cursor:pointer; transition:.15s;
+}
+.drop:hover,.drop.over{border-color:var(--navy); color:var(--navy); background:#eef2f7}
+
+.switch{display:flex; align-items:center; gap:10px; cursor:pointer; user-select:none}
+.switch input{display:none}
+.track{
+  width:34px; height:19px; border-radius:10px; background:var(--paper-3);
+  border:1px solid var(--rule); position:relative; transition:.18s; flex:none;
+}
+.track::after{
+  content:""; position:absolute; top:2px; left:2px; width:13px; height:13px;
+  border-radius:50%; background:var(--ink-3); transition:.18s;
+}
+.switch input:checked + .track{background:var(--navy); border-color:var(--navy)}
+.switch input:checked + .track::after{left:17px; background:#fff}
+.switch .txt{font-size:12.5px; color:var(--ink-2)}
+.switch .sub{font-size:10.5px; color:var(--ink-3); display:block; margin-top:-2px}
+
+.btn{
+  width:100%; padding:12px; border:none; border-radius:3px; cursor:pointer;
+  background:var(--ink); color:var(--paper-2); font-family:inherit;
+  font-size:13.5px; font-weight:600; letter-spacing:.05em; transition:.15s;
+}
+.btn:hover{background:var(--navy)}
+.btn:disabled{opacity:.45; cursor:progress}
+.btn.ghost{
+  background:transparent; color:var(--ink-2); border:1px solid var(--rule);
+  font-weight:500; width:auto; padding:7px 13px; font-size:12px;
+}
+.btn.ghost:hover{background:var(--paper-3); color:var(--ink)}
+.foot{font-size:11px; color:var(--ink-3); line-height:1.7}
+.foot code{font-family:var(--mono); font-size:10.5px; background:var(--paper-3); padding:1px 4px; border-radius:2px}
+
+/* ---------------- 空态 ---------------- */
+.empty{padding:70px 54px; max-width:760px}
+.empty h1{
+  font-family:var(--serif); font-size:38px; line-height:1.25; margin:0 0 14px; font-weight:600;
+}
+.empty h1 em{font-style:normal; color:var(--red)}
+.empty p.lead{color:var(--ink-2); font-size:14.5px; max-width:52ch; margin:0 0 34px}
+.empty .cols{display:grid; grid-template-columns:repeat(3,1fr); gap:26px; border-top:1px solid var(--rule); padding-top:22px}
+.empty .cols div span{font-family:var(--mono); font-size:10px; color:var(--red); letter-spacing:.1em}
+.empty .cols div h4{font-size:13.5px; margin:7px 0 5px}
+.empty .cols div p{margin:0; font-size:12px; color:var(--ink-3); line-height:1.7}
+
+/* ---------------- 报告 ---------------- */
+.report-head{padding:26px 34px 0}
+.verdict{
+  background:var(--ink); color:var(--paper-2); padding:22px 26px;
+  display:flex; align-items:center; justify-content:space-between; gap:24px;
+  border-radius:3px 3px 0 0;
+}
+.verdict .v-main{min-width:0}
+.verdict .kicker{
+  font-family:var(--mono); font-size:10px; letter-spacing:.2em; color:#a8a294;
+  text-transform:uppercase; margin-bottom:6px;
+}
+.verdict h2{
+  font-family:var(--serif); font-size:27px; margin:0 0 6px; font-weight:600; letter-spacing:.01em;
+}
+.verdict .advice{font-size:12.5px; color:#c9c3b5; max-width:62ch; line-height:1.6}
+.verdict.reject h2{color:#f0b9b3}
+.verdict.insufficient h2{color:#cfd9e4}
+.verdict.negotiate h2{color:#f0cf9a}
+.verdict.caution h2{color:#c8dcbf}
+.verdict.pass h2{color:#bfd4c0}
+.score{text-align:center; flex:none}
+.score .num{font-family:var(--serif); font-size:40px; line-height:1; font-weight:600}
+.score .num small{font-size:14px; color:#8d877a; font-weight:400}
+.score .cap{font-size:10px; letter-spacing:.16em; color:#8d877a; margin-top:5px}
+
+.meta-strip{
+  display:flex; flex-wrap:wrap; gap:0; background:var(--paper-2);
+  border:1px solid var(--rule); border-top:none; border-radius:0 0 3px 3px;
+}
+.meta-strip div{
+  padding:11px 18px; border-right:1px solid var(--rule-2); font-size:12px;
+}
+.meta-strip div:last-child{border-right:none}
+.meta-strip .k{font-size:10px; letter-spacing:.12em; color:var(--ink-3); display:block}
+.meta-strip .v{color:var(--ink); font-weight:500}
+.meta-strip .v.mono{font-family:var(--mono); font-size:11.5px}
+
+.warn{
+  margin:18px 34px 0; padding:13px 16px; background:var(--amber-bg);
+  border-left:3px solid var(--amber); font-size:12.5px; color:#6d4c14;
+}
+.warn b{color:var(--amber)}
+
+section.block{padding:24px 34px 0}
+section.block > .label{margin-bottom:12px}
+
+/* 分层条 */
+.layers{display:flex; flex-direction:column; gap:2px}
+.layer-row{
+  display:grid; grid-template-columns:132px 1fr 54px; align-items:center; gap:14px;
+  padding:10px 12px; border-bottom:1px solid var(--rule-2); transition:.15s;
+}
+.layer-row:hover{background:var(--paper-2)}
+.layer-row .ln{font-size:12.5px}
+.layer-row .ln b{font-weight:600; margin-right:6px; font-family:var(--mono); font-size:10.5px; color:var(--ink-3)}
+.layer-row .ld{display:block; font-size:10.5px; color:var(--ink-3); margin-top:1px}
+.bar{display:flex; height:9px; gap:2px; align-items:stretch}
+.bar i{display:block; border-radius:1px; transition:width .4s ease}
+.bar .h{background:var(--red)} .bar .m{background:var(--amber)} .bar .l{background:var(--olive)}
+.bar .z{background:var(--paper-3); flex:1}
+.layer-row .tot{text-align:right; font-family:var(--mono); font-size:11px; color:var(--ink-3)}
+
+/* 必谈 */
+.must{display:flex; flex-wrap:wrap; gap:8px; align-items:center}
+.chip{
+  display:inline-flex; align-items:center; gap:7px; padding:5px 10px;
+  border:1px solid var(--rule); border-radius:2px; background:var(--paper-2);
+  font-size:12px;
+}
+.chip .rid{font-family:var(--mono); font-size:10.5px; color:var(--red); font-weight:600}
+
+/* Tabs */
+.tabs{display:flex; gap:2px; padding:0 34px; margin-top:28px; border-bottom:1px solid var(--rule)}
+.tab{
+  padding:10px 16px; font-size:12.5px; cursor:pointer; background:none; border:none;
+  font-family:inherit; color:var(--ink-3); border-bottom:2px solid transparent; transition:.15s;
+  margin-bottom:-1px;
+}
+.tab:hover{color:var(--ink)}
+.tab.on{color:var(--ink); border-bottom-color:var(--red); font-weight:600}
+.tabpanel{display:none; padding:22px 34px 0}
+.tabpanel.on{display:block}
+
+/* 过滤 */
+.filters{display:flex; gap:7px; margin-bottom:16px; flex-wrap:wrap; align-items:center}
+.fbtn{
+  padding:5px 12px; border:1px solid var(--rule); background:transparent; border-radius:2px;
+  font-family:inherit; font-size:11.5px; cursor:pointer; color:var(--ink-2); transition:.15s;
+}
+.fbtn:hover{border-color:var(--ink-3)}
+.fbtn.on{background:var(--ink); color:var(--paper-2); border-color:var(--ink)}
+.fbtn .c{opacity:.6; font-family:var(--mono); font-size:10px; margin-left:4px}
+
+/* 条款卡 */
+.layer-head{
+  display:flex; align-items:baseline; gap:10px; margin:26px 0 10px;
+  font-family:var(--serif); font-size:16px; font-weight:600;
+}
+.layer-head:first-child{margin-top:0}
+.layer-head .code{font-family:var(--mono); font-size:10.5px; color:var(--red); letter-spacing:.1em}
+.layer-head .sub{font-size:11.5px; color:var(--ink-3); font-family:var(--sans); font-weight:400}
+.finding{
+  border:1px solid var(--rule); border-left-width:3px; border-radius:2px;
+  background:var(--paper-2); padding:14px 17px; margin-bottom:9px;
+}
+.finding.high{border-left-color:var(--red)}
+.finding.medium{border-left-color:var(--amber)}
+.finding.low{border-left-color:var(--olive)}
+.finding header{display:flex; align-items:baseline; gap:9px; flex-wrap:wrap}
+.finding .rid{font-family:var(--mono); font-size:10.5px; font-weight:700; color:var(--ink-3); letter-spacing:.04em}
+.finding h3{font-size:14px; margin:0; font-weight:600; flex:1}
+.pill{
+  font-size:10px; padding:1.5px 7px; border-radius:2px; letter-spacing:.06em; font-weight:600;
+}
+.pill.high{background:var(--red-bg); color:var(--red)}
+.pill.medium{background:var(--amber-bg); color:var(--amber)}
+.pill.low{background:var(--olive-bg); color:var(--olive)}
+.pill.must{background:#eef2f7; color:var(--navy); border:1px solid #cfdae6}
+.finding .path{font-size:11px; color:var(--ink-3); margin-top:3px}
+.finding blockquote{
+  margin:10px 0; padding:9px 12px; background:var(--paper); border-left:2px solid var(--rule);
+  font-family:var(--mono); font-size:11.5px; line-height:1.8; color:var(--ink-2);
+  max-height:120px; overflow-y:auto; white-space:pre-wrap; word-break:break-word;
+}
+.finding blockquote::-webkit-scrollbar{width:6px}
+.finding blockquote::-webkit-scrollbar-thumb{background:var(--rule); border-radius:3px}
+.finding .sig{font-size:11px; color:var(--ink-3); margin-bottom:8px; font-family:var(--mono)}
+.finding .sug{font-size:12.5px; color:var(--ink-2)}
+.finding .sug b{color:var(--olive); font-weight:600}
+
+/* 对比 */
+.cmp{display:grid; grid-template-columns:1fr 1fr; gap:22px}
+.cmp h4{font-family:var(--sans); font-size:11px; letter-spacing:.14em; color:var(--ink-3);
+  text-transform:uppercase; margin:0 0 4px; display:flex; justify-content:space-between}
+.cmp .big{font-family:var(--serif); font-size:30px; font-weight:600; margin-bottom:2px}
+.cmp .big small{font-size:12px; color:var(--ink-3); font-family:var(--sans); font-weight:400}
+.cmp-item{
+  display:flex; gap:9px; padding:8px 0; border-bottom:1px solid var(--rule-2); font-size:12.5px;
+  align-items:flex-start;
+}
+.cmp-item .rid{font-family:var(--mono); font-size:10.5px; color:var(--ink-3); flex:none; padding-top:2px}
+.cmp-item.dropped .nm{text-decoration:line-through; color:var(--ink-3)}
+.cmp-item .why{display:block; font-size:11px; color:var(--amber); margin-top:2px}
+.cmp-item .keep{color:var(--olive); font-family:var(--mono); font-size:10px}
+
+/* 评测 */
+.metrics{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-bottom:24px}
+.metric{border:1px solid var(--rule); padding:15px 17px; background:var(--paper-2); border-radius:2px}
+.metric .k{font-size:10.5px; letter-spacing:.12em; color:var(--ink-3); text-transform:uppercase}
+.metric .pair{display:flex; align-items:baseline; gap:9px; margin-top:6px}
+.metric .before{font-family:var(--serif); font-size:21px; color:var(--ink-3)}
+.metric .arrow{color:var(--ink-3); font-size:12px}
+.metric .after{font-family:var(--serif); font-size:30px; font-weight:600; color:var(--olive)}
+table.tbl{width:100%; border-collapse:collapse; font-size:12px}
+table.tbl th{
+  text-align:left; font-weight:600; font-size:10.5px; letter-spacing:.08em; color:var(--ink-3);
+  text-transform:uppercase; padding:8px 10px; border-bottom:1px solid var(--rule);
+}
+table.tbl td{padding:9px 10px; border-bottom:1px solid var(--rule-2); vertical-align:top}
+table.tbl tr:hover td{background:var(--paper-2)}
+table.tbl .mono{font-family:var(--mono); font-size:11px}
+.note{
+  margin-top:18px; padding:13px 16px; border-left:3px solid var(--rule); background:var(--paper-2);
+  font-size:12px; color:var(--ink-2); line-height:1.75;
+}
+.note b{color:var(--red)}
+.spinner{
+  display:inline-block; width:11px; height:11px; border:2px solid rgba(255,255,255,.35);
+  border-top-color:#fff; border-radius:50%; animation:spin .7s linear infinite; margin-right:7px;
+  vertical-align:-1px;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+.err{
+  margin:18px 34px 0; padding:12px 15px; background:var(--red-bg); border-left:3px solid var(--red);
+  font-size:12.5px; color:var(--red); border-radius:2px;
+}
+.toast{
+  position:fixed; bottom:26px; left:50%; transform:translateX(-50%) translateY(12px);
+  background:var(--ink); color:var(--paper-2); padding:9px 18px; border-radius:3px;
+  font-size:12.5px; opacity:0; pointer-events:none; transition:.25s; z-index:99;
+}
+.toast.on{opacity:1; transform:translateX(-50%) translateY(0)}
+/* 谈判邮件弹层：先读再复制，别让用户盲拷一段自己没看过的信 */
+.modal{
+  position:fixed; inset:0; z-index:80; background:rgba(24,24,22,.52);
+  display:flex; align-items:center; justify-content:center; padding:24px;
+}
+.modal .sheet{
+  width:min(760px,94vw); max-height:84vh; overflow:auto; background:var(--paper-2);
+  border-radius:3px; box-shadow:0 18px 50px rgba(0,0,0,.28); padding:26px 30px 22px;
+}
+.modal .sheet h3{
+  margin:0 0 4px; font-family:var(--serif); font-size:17px; font-weight:600; letter-spacing:.01em;
+}
+.modal .sheet .sub{font-size:11.5px; color:var(--muted); margin-bottom:16px}
+.modal .sheet pre{
+  margin:0; padding:16px 18px; background:#f3f1ea; border-left:2px solid var(--ink);
+  white-space:pre-wrap; word-break:break-word;
+  font-family:var(--mono); font-size:12.5px; line-height:1.85; color:var(--ink-2);
+}
+.modal .foot{display:flex; gap:10px; justify-content:flex-end; margin-top:16px}
+/* 截图/打印模式：让页面随内容变高，整份报告可以一图截完 */
+body.shot .workspace{height:auto}
+body.shot .pane{overflow:visible}
+body.shot .pane-input{align-self:start; position:sticky; top:58px; max-height:calc(100vh - 58px)}
+
+@media (max-width:980px){
+  .workspace{grid-template-columns:1fr; height:auto}
+  .pane-input{border-right:none; border-bottom:1px solid var(--rule)}
+  .cmp,.metrics,.empty .cols{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="mark">ClauseGuard<em>.</em></div>
+    <div class="tag">SaaS 协议分层条款审查 · 采购方视角</div>
+  </div>
+  <div class="status">
+    <span id="llm-status"><span class="dot off"></span>检测模型中…</span>
+    <span>18 条规则 · 4 层</span>
+  </div>
+</header>
+
+<main class="workspace">
+  <!-- ================= 输入 ================= -->
+  <aside class="pane pane-input">
+    <div class="label">01 / 选择或粘贴合同</div>
+    <div class="samples" id="samples"></div>
+
+    <textarea id="doc" placeholder="也可以直接把合同正文粘贴到这里……
+支持 .txt / .md / .docx / 文本型 .pdf"></textarea>
+
+    <div class="drop" id="drop">拖入文件，或点击选择（.docx / .pdf / .txt）</div>
+    <input type="file" id="file" accept=".txt,.md,.docx,.pdf" hidden>
+
+    <label class="switch">
+      <input type="checkbox" id="refine" checked>
+      <span class="track"></span>
+      <span class="txt">启用 LLM 精修（删误报）
+        <span class="sub">关闭则只看关键词预筛——可以直观对比两段式的差别</span>
+      </span>
+    </label>
+
+    <button class="btn" id="run">开始审查 →</button>
+
+    <div class="foot">
+      离线也能跑：没有 API Key 时自动跳过精修，召回不受影响。<br>
+      快捷键 <code>Ctrl</code>+<code>Enter</code> 提交。
+    </div>
+  </aside>
+
+  <!-- ================= 报告 ================= -->
+  <section class="pane pane-report" id="report">
+    <div class="empty">
+      <h1>把合同丢进来，<br>先看<em>能不能签</em>。</h1>
+      <p class="lead">
+        ClauseGuard 把一份长协议拆成 <b>4 层条款</b>（商务 / 服务 / 数据 / 法律），
+        逐层标出对采购方不利的写法，收敛成一句结论：签不签、先谈哪几条。
+      </p>
+      <div class="cols">
+        <div>
+          <span>01</span>
+          <h4>分层，而不是平铺</h4>
+          <p>合同的问题不是"有几条"，而是"钱、服务、数据、责任各出了什么问题"。</p>
+        </div>
+        <div>
+          <span>02</span>
+          <h4>两段式：宽进严出</h4>
+          <p>关键词预筛保召回（不漏），LLM 只负责删误报（不编）。精确率 65% → 100%。</p>
+        </div>
+        <div>
+          <span>03</span>
+          <h4>每条都可追溯</h4>
+          <p>规则 ID、命中信号、原文引用、建议写法——不给你一个不可解释的"风险 87 分"。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => (
+  {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const SEV_ZH = {high:"高", medium:"中", low:"低"};
+const LAYER_ORDER = ["L1","L2","L3","L4"];
+const fmtMs = ms => ms >= 1000 ? (ms/1000).toFixed(1) + " s" : ms + " ms";
+
+let STATE = {result: null, filter: "all", samples: [], health: null, pendingTab: null};
+let RULES_CACHE = null;
+
+function toast(msg){
+  const t = $("#toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove("on"), 2200);
+}
+
+/* ---------------- 启动 ---------------- */
+async function boot(){
+  try{
+    const h = await (await fetch("/api/health")).json();
+    STATE.health = h;
+    $("#llm-status").innerHTML = h.llm
+      ? `<span class="dot on"></span>精修已连接 · <b>${esc(h.model)}</b>`
+      : `<span class="dot off"></span>离线模式 · 仅关键词预筛`;
+  }catch(e){ $("#llm-status").innerHTML = `<span class="dot off"></span>服务未就绪`; }
+
+  try{
+    const s = await (await fetch("/api/samples")).json();
+    STATE.samples = s.samples;
+    $("#samples").innerHTML = s.samples.map(x => `
+      <button class="sample" data-id="${esc(x.id)}">
+        <span class="v">${esc(x.vendor)}</span>
+        <span class="n">${esc(x.label)}</span>
+        <span class="meta">${x.chars.toLocaleString()} 字</span>
+      </button>`).join("");
+    document.querySelectorAll(".sample").forEach(b => {
+      b.onclick = () => loadSample(b.dataset.id, b);
+    });
+  }catch(e){ /* 无样例也能用 */ }
+}
+
+async function loadSample(id, btn){
+  document.querySelectorAll(".sample").forEach(b => b.classList.remove("active"));
+  if(btn) btn.classList.add("active");
+  const r = await (await fetch("/api/sample/" + encodeURIComponent(id))).json();
+  $("#doc").value = r.text;
+  review({sample_id: id});
+}
+
+/* ---------------- 提交 ---------------- */
+async function review(body){
+  const btn = $("#run");
+  btn.disabled = true;
+  btn.innerHTML = `<span class="spinner"></span>审查中…`;
+  try{
+    const payload = body || {text: $("#doc").value, refine: $("#refine").checked};
+    if(!body) payload.refine = $("#refine").checked;
+    const res = await fetch("/api/review", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if(!res.ok) throw new Error(data.detail || "审查失败");
+    STATE.result = data;
+    STATE.filter = "all";
+    render(data);
+    // 深链：?mail=1 直接弹出谈判邮件（截图与演示用）
+    if(new URLSearchParams(location.search).get("mail") === "1") setTimeout(buildMail, 150);
+  }catch(e){
+    $("#report").innerHTML = `<div class="err">${esc(e.message)}</div>`;
+  }finally{
+    btn.disabled = false;
+    btn.innerHTML = "开始审查 →";
+  }
+}
+
+/* ---------------- 渲染 ---------------- */
+function render(d){
+  const c = d.counts, total = d.total;
+  const layerRows = d.by_layer.map(g => {
+    const segs = ["high","medium","low"].map(s =>
+      g.counts[s] ? `<i class="${s[0]}" style="width:${(g.counts[s]/Math.max(total,1))*100}%"></i>` : ""
+    ).join("");
+    return `<div class="layer-row">
+      <div class="ln"><b>${esc(g.layer)}</b>${esc(g.name)}<span class="ld">${esc(g.desc)}</span></div>
+      <div class="bar">${segs}<i class="z"></i></div>
+      <div class="tot">${g.total} 条</div>
+    </div>`;
+  }).join("");
+
+  const mustChips = d.findings.filter(f => f.is_must_talk).map(f =>
+    `<span class="chip"><span class="rid">${esc(f.rule_id)}</span>${esc(f.name)}</span>`).join("")
+    || `<span class="chip">无</span>`;
+
+  const warn = d.doc_type_warning
+    ? `<div class="warn"><b>缺失文档告警</b> · ${esc(d.doc_type_warning)}</div>` : "";
+
+  $("#report").innerHTML = `
+    <div class="report-head">
+      <div class="verdict ${esc(d.verdict.code)}">
+        <div class="v-main">
+          <div class="kicker">Review conclusion</div>
+          <h2>${esc(d.verdict.label)}</h2>
+          <div class="advice">${esc(d.verdict.advice)}</div>
+        </div>
+        <div class="score">
+          <div class="num">${d.risk_score}<small>/100</small></div>
+          <div class="cap">${d.verdict.code === "insufficient" ? "该文档风险分" : "风险分"}</div>
+        </div>
+      </div>
+      <div class="meta-strip">
+        <div><span class="k">文档类型</span><span class="v">${esc(d.doc_type_zh)}</span></div>
+        <div><span class="k">命中条款</span><span class="v">${total} 条（高 ${c.high} / 中 ${c.medium} / 低 ${c.low}）</span></div>
+        <div><span class="k">关键词预筛</span><span class="v mono">${d.before_count} → ${total}</span></div>
+        <div><span class="k">LLM 删误报</span><span class="v">${d.used_llm ? d.dropped.length + " 条" : "未启用"}</span></div>
+        <div><span class="k">耗时</span><span class="v mono">${fmtMs(d.elapsed_ms)}</span></div>
+      </div>
+    </div>
+
+    ${warn}
+
+    <section class="block">
+      <div class="label">分层风险分布</div>
+      <div class="layers">${layerRows}</div>
+    </section>
+
+    <section class="block">
+      <div class="label">必谈条款 <button class="btn ghost" id="mail" style="margin-left:auto">生成谈判邮件</button></div>
+      <div class="must">${mustChips}</div>
+    </section>
+
+    <div class="tabs">
+      <button class="tab on" data-t="detail">条款明细 <span class="c">${total}</span></button>
+      <button class="tab" data-t="cmp">精修对比 <span class="c">${d.before_count - total}</span></button>
+      <button class="tab" data-t="eval">评测看板</button>
+      <button class="tab" data-t="rules">规则库</button>
+    </div>
+
+    <div class="tabpanel on" id="p-detail"></div>
+    <div class="tabpanel" id="p-cmp"></div>
+    <div class="tabpanel" id="p-eval"></div>
+    <div class="tabpanel" id="p-rules"></div>
+  `;
+
+  document.querySelectorAll(".tab").forEach(t => {
+    t.onclick = () => {
+      document.querySelectorAll(".tab").forEach(x => x.classList.remove("on"));
+      document.querySelectorAll(".tabpanel").forEach(x => x.classList.remove("on"));
+      t.classList.add("on");
+      document.querySelector("#p-" + t.dataset.t).classList.add("on");
+      if(t.dataset.t === "eval") renderEval();
+      if(t.dataset.t === "rules") renderRules();
+      if(t.dataset.t === "cmp") renderCmp();
+    };
+  });
+
+  $("#mail").onclick = buildMail;
+  renderDetail();
+  renderCmp();
+
+  // 深链：?tab=cmp 之类在渲染完成后自动切页
+  if(STATE.pendingTab){
+    const t = document.querySelector(`.tab[data-t="${STATE.pendingTab}"]`);
+    STATE.pendingTab = null;
+    if(t) t.click();
+  }
+}
+
+function renderDetail(){
+  const d = STATE.result;
+  const filters = [
+    ["all", "全部", d.total],
+    ["high", "高", d.counts.high],
+    ["medium", "中", d.counts.medium],
+    ["low", "低", d.counts.low],
+  ];
+  const fbar = `<div class="filters">` + filters.map(([k,l,n]) =>
+    `<button class="fbtn ${STATE.filter===k?"on":""}" data-f="${k}">${l}<span class="c">${n}</span></button>`
+  ).join("") + `</div>`;
+
+  const groups = LAYER_ORDER.map(code => {
+    const items = d.findings.filter(f => f.layer === code &&
+      (STATE.filter === "all" || f.severity === STATE.filter));
+    if(!items.length) return "";
+    const g = d.by_layer.find(x => x.layer === code);
+    return `<div class="layer-head"><span class="code">${esc(code)}</span>${esc(g.name)}
+        <span class="sub">${esc(g.desc)}</span></div>` +
+      items.map(findingCard).join("");
+  }).join("") || `<div class="note">该筛选下没有命中的条款。</div>`;
+
+  $("#p-detail").innerHTML = fbar + groups;
+  document.querySelectorAll(".fbtn").forEach(b => {
+    b.onclick = () => { STATE.filter = b.dataset.f; renderDetail(); };
+  });
+}
+
+function findingCard(f){
+  return `<article class="finding ${esc(f.severity)}">
+    <header>
+      <span class="rid">${esc(f.rule_id)}</span>
+      <h3>${esc(f.name)}</h3>
+      ${f.is_must_talk ? `<span class="pill must">必谈</span>` : ""}
+      <span class="pill ${esc(f.severity)}">${esc(SEV_ZH[f.severity])}</span>
+    </header>
+    <div class="path">${esc(f.layer_name)} · ${esc(f.subclass)} ${esc(f.subclass_name)}</div>
+    <div class="sig">命中信号：${esc(f.matched_signals.join(" / "))}</div>
+    <blockquote>${esc(f.quote)}</blockquote>
+    <div class="sug"><b>建议方向</b> · ${esc(f.suggestion)}</div>
+  </article>`;
+}
+
+function renderCmp(){
+  const d = STATE.result;
+  const el = $("#p-cmp");
+  if(!el) return;
+  if(!d.used_llm){
+    el.innerHTML = `<div class="note">
+      <b>当前是离线模式</b>，只跑了第一段关键词预筛。
+      填入 <code>config local.json</code> 的 API Key 后再审查，就能看到 LLM 把哪些误报删掉、删的理由是什么。
+    </div>`;
+    return;
+  }
+  const keep = d.findings.map(f =>
+    `<div class="cmp-item"><span class="rid">${esc(f.rule_id)}</span>
+      <div><span class="nm">${esc(f.name)}</span>
+      <span class="why keep">保留 · ${esc(SEV_ZH[f.severity])}风险</span></div></div>`).join("");
+  const drop = d.dropped.map(x =>
+    `<div class="cmp-item dropped"><span class="rid">${esc(x.rule_id)}</span>
+      <div><span class="nm">${esc(x.name)}</span>
+      <span class="why">删除 · ${esc(x.reason)}</span></div></div>`).join("")
+    || `<div class="cmp-item"><div>没有误报被删。</div></div>`;
+
+  el.innerHTML = `<div class="cmp">
+    <div>
+      <h4><span>第一段 · 关键词预筛</span><span>${d.before_count} 条</span></h4>
+      <div class="big">${d.before_count}<small> 条候选</small></div>
+      <div style="font-size:11.5px;color:var(--ink-3);margin-bottom:10px">宽进：宁可多报，不可漏报</div>
+      ${keep}${drop}
+    </div>
+    <div>
+      <h4><span>第二段 · LLM 精修后</span><span>${d.total} 条</span></h4>
+      <div class="big">${d.total}<small> 条结论</small></div>
+      <div style="font-size:11.5px;color:var(--ink-3);margin-bottom:10px">严出：语境不符的删掉，不新增</div>
+      ${keep}
+    </div>
+  </div>`;
+}
+
+async function renderEval(){
+  const el = $("#p-eval");
+  el.innerHTML = `<div class="note">正在加载评测数据…</div>`;
+  let e;
+  try{ e = await (await fetch("/api/eval")).json(); }
+  catch(err){ el.innerHTML = `<div class="note">评测数据加载失败。运行 <code>python scripts/eval.py</code> 生成。</div>`; return; }
+  if(!e.available){
+    el.innerHTML = `<div class="note">还没有评测结果。运行 <code>python scripts/eval.py</code> 生成。</div>`;
+    return;
+  }
+  const pct = x => (x*100).toFixed(1) + "%";
+  const cell = s => `<div class="mono">${s.reported} 报 · ${s.tp} 对 · ${s.fp.length} 误 · ${s.fn.length} 漏</div>
+    <div class="mono" style="font-size:10.5px;color:var(--ink-3)">
+      ${s.fp.length ? "误报 " + s.fp.join(",") : ""}${s.fp.length && s.fn.length ? "　" : ""}${s.fn.length ? "漏报 " + s.fn.join(",") : ""}
+    </div>`;
+  const rows = e.contracts.map(c => `
+    <tr>
+      <td class="mono">${esc(c.id)}</td>
+      <td>${esc(c.doc_type||"—")}</td>
+      <td class="mono">${c.gt}</td>
+      <td>${cell(c.before)}</td>
+      <td class="mono">${pct(c.before.precision)} / ${pct(c.before.recall)}</td>
+      <td>${cell(c.after)}</td>
+      <td class="mono">${pct(c.after.precision)} / ${pct(c.after.recall)}</td>
+    </tr>`).join("");
+
+  el.innerHTML = `
+    <div class="metrics">
+      <div class="metric"><div class="k">精确率 Precision</div>
+        <div class="pair"><span class="before">${pct(e.before.precision)}</span>
+        <span class="arrow">→</span><span class="after">${pct(e.after.precision)}</span></div>
+        <div style="font-size:11px;color:var(--ink-3);margin-top:4px">报出来的有多少是对的</div></div>
+      <div class="metric"><div class="k">召回率 Recall</div>
+        <div class="pair"><span class="before">${pct(e.before.recall)}</span>
+        <span class="arrow">→</span><span class="after" style="color:var(--navy)">${pct(e.after.recall)}</span></div>
+        <div style="font-size:11px;color:var(--ink-3);margin-top:4px">该抓的抓到了多少（精修不降召回）</div></div>
+      <div class="metric"><div class="k">F1</div>
+        <div class="pair"><span class="before">${e.before.f1.toFixed(3)}</span>
+        <span class="arrow">→</span><span class="after">${e.after.f1.toFixed(3)}</span></div>
+        <div style="font-size:11px;color:var(--ink-3);margin-top:4px">综合分</div></div>
+    </div>
+    <table class="tbl">
+      <thead><tr>
+        <th>合同</th><th>类型</th><th>标注</th>
+        <th>精修前</th><th>前 P / R</th>
+        <th>精修后</th><th>后 P / R</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div class="note">
+      <b>诚实边界</b>：样本只有 ${e.contracts.length} 份合同、${e.contracts.reduce((a,c)=>a+c.gt,0)} 条人工标准答案，
+      这是 MVP 的可行性验证，不是生产级基准。100% 是"小样本上的 100%"；
+      真实合同有附件交叉引用、扫描件、多语言，都需要另做工程。
+    </div>`;
+}
+
+async function renderRules(){
+  const el = $("#p-rules");
+  if(RULES_CACHE){ el.innerHTML = RULES_CACHE; return; }
+  try{
+    const r = await (await fetch("/api/rules")).json();
+    const html = r.layers.map(L => {
+      const items = r.rules.filter(x => x.layer === L.code).map(x => `
+        <tr>
+          <td class="mono">${esc(x.id)}</td>
+          <td>${esc(x.name)}</td>
+          <td class="mono">${esc(x.subclass)} ${esc(x.subclass_name)}</td>
+          <td><span class="pill ${esc(x.severity)}">${esc(SEV_ZH[x.severity])}</span></td>
+          <td class="mono">${x.signal_count}</td>
+          <td style="color:var(--ink-3)">${esc(x.suggestion)}</td>
+        </tr>`).join("");
+      return `<div class="layer-head"><span class="code">${esc(L.code)}</span>${esc(L.name)}
+        <span class="sub">${esc(L.desc)}</span></div>
+        <table class="tbl"><thead><tr>
+          <th>ID</th><th>风险点</th><th>子类</th><th>等级</th><th>信号数</th><th>建议方向</th>
+        </tr></thead><tbody>${items}</tbody></table>`;
+    }).join("");
+    RULES_CACHE = html;
+    el.innerHTML = html;
+  }catch(e){ el.innerHTML = `<div class="note">规则库加载失败。</div>`; }
+}
+
+/* ---------------- 生成谈判邮件 ---------------- */
+function buildMail(){
+  const d = STATE.result;
+  const items = d.findings.filter(f => f.is_must_talk)
+    .map((f,i) => `${i+1}. ${f.rule_id} ${f.name}\n   我方诉求：${f.suggestion}\n   原文摘录：${f.quote.replace(/\s+/g," ").slice(0,60)}…`);
+  const body = `您好，\n\n我们已完成贵方《${d.doc_type_zh}》的条款复核，共识别 ${d.total} 处需沟通的条款，其中 ${d.counts.high} 处为高风险。以下为必须书面澄清/修改的 ${items.length} 条（按优先级排序）：\n\n${items.join("\n\n")}\n\n以上条款请贵方书面确认是否可调整；调整前我们暂无法进入签署流程。如需逐条讨论，可约本周内一次 45 分钟会议。\n\n请回复确认。`;
+  const copy = () => navigator.clipboard.writeText(body).then(
+    () => toast("谈判邮件已复制到剪贴板"),
+    () => { window.prompt("复制下面这段：", body); }
+  );
+  const mask = document.createElement("div");
+  mask.className = "modal";
+  mask.innerHTML = `<div class="sheet">
+      <h3>谈判邮件</h3>
+      <div class="sub">按必谈条款自动生成 · 共 ${items.length} 条诉求 · 发送前请确认收件人与商务口径</div>
+      <pre>${esc(body)}</pre>
+      <div class="foot">
+        <button class="btn ghost" id="mClose">关闭</button>
+        <button class="btn" id="mCopy">复制邮件</button>
+      </div>
+    </div>`;
+  mask.addEventListener("click", e => { if(e.target === mask) mask.remove(); });
+  mask.querySelector("#mClose").onclick = () => mask.remove();
+  mask.querySelector("#mCopy").onclick = copy;
+  document.body.appendChild(mask);
+}
+
+/* ---------------- 交互绑定 ---------------- */
+$("#run").onclick = () => review();
+$("#doc").addEventListener("keydown", e => {
+  if((e.ctrlKey || e.metaKey) && e.key === "Enter") review();
+});
+$("#drop").onclick = () => $("#file").click();
+$("#file").onchange = e => uploadFile(e.target.files[0]);
+["dragenter","dragover"].forEach(ev => $("#drop").addEventListener(ev, e => {
+  e.preventDefault(); $("#drop").classList.add("over");
+}));
+["dragleave","drop"].forEach(ev => $("#drop").addEventListener(ev, e => {
+  e.preventDefault(); $("#drop").classList.remove("over");
+}));
+$("#drop").addEventListener("drop", e => {
+  if(e.dataTransfer.files.length) uploadFile(e.dataTransfer.files[0]);
+});
+
+function uploadFile(file){
+  if(!file) return;
+  const sizeMB = (file.size/1048576).toFixed(1);
+  if(file.size > 12*1048576){ alert(`文件 ${sizeMB} MB 过大，请上传 12MB 以内的合同。`); return; }
+  toast(`正在解析 ${file.name}（${sizeMB} MB）…`);
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const b64 = String(reader.result).split(",")[1];
+    const btn = $("#run"); btn.disabled = true; btn.innerHTML = `<span class="spinner"></span>解析中…`;
+    try{
+      const res = await fetch("/api/review_upload", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({filename:file.name, data_b64:b64, refine:$("#refine").checked})
+      });
+      const data = await res.json();
+      if(!res.ok) throw new Error(data.detail || "解析失败");
+      STATE.result = data; STATE.filter = "all"; render(data);
+      $("#doc").value = `【已上传 ${file.name}】内容解析成功，共 ${data.elapsed_ms} ms 完成审查。`;
+    }catch(err){
+      $("#report").innerHTML = `<div class="err">${esc(err.message)}</div>`;
+    }finally{
+      btn.disabled = false; btn.innerHTML = "开始审查 →";
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+/* ---------------- 深链：/?sample=zoom-terms&tab=cmp&refine=0 ----------------
+   界面状态可以写进 URL，报告就能当"可分享的链接"发给同事。 */
+async function applyQuery(){
+  const q = new URLSearchParams(location.search);
+  if(q.get("refine") === "0") $("#refine").checked = false;
+  if(q.get("shot") === "1") document.body.classList.add("shot");
+  const tab = q.get("tab");
+  if(tab) STATE.pendingTab = tab;
+  const sid = q.get("sample");
+  if(sid){
+    await loadSample(sid, document.querySelector(`.sample[data-id="${sid}"]`));
+  } else if(q.get("run") === "1" && $("#doc").value.trim()){
+    review();
+  }
+}
+
+boot().then(applyQuery);
+</script>
+</body>
+</html>

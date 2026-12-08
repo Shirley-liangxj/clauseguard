@@ -1,0 +1,17 @@
+# 本地密钥与产物，不入库
+config.local.json
+.env
+
+# 审查产物不入库；评测报告保留，方便 clone 后直接看看板
+data/reports/*
+!data/reports/eval-report.json
+!data/reports/eval-report.md
+
+__pycache__/
+*.pyc
+.DS_Store
+
+# 跨会话并行实验产物（另一个会话在跑字段抽取实验），不纳入交付仓库
+data/contracts_lead/
+data/reports_lead/
+docs/05-跨会话对齐.md
