@@ -53,6 +53,8 @@ const routes = { dashboard: renderDashboard, new: renderNew, rules: renderRules,
 async function route() {
   const h = (location.hash || '#/dashboard').replace(/^#\/?/, '');
   const [name, arg] = h.split('/');
+  const prog = $('#progress');
+  if (prog) prog.style.display = 'none';
   $$('.side a[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === name));
   $('#side').classList.remove('open');
   try {
@@ -271,6 +273,7 @@ async function runReview(payload) {
   try {
     const r = await api('api/reviews', { method: 'POST', body: JSON.stringify({ ...payload, refine }) });
     clearInterval(timer);
+    $('#progress').style.display = 'none';
     await loadList();
     location.hash = `#/review/${r.id}`;
   } catch (e) {
