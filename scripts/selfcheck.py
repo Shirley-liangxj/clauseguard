@@ -37,7 +37,7 @@ QUALIFIER = re.compile(r"姊妹|外部|未复现|未复现于本仓库|不可直
 UNSUPPORTED_CLAIMS = re.compile(
     r"用户验证通过|已完成用户验证|客户在使用|已上线运行|日均处理|付费用户|PMF"
 )
-NEGATION = re.compile(r"不等于|不能|不得|禁止|别把|尚未|未验证|不算|不是")
+NEGATION = re.compile(r"不等于|不能|不得|禁止|别把|尚未|未验证|不算|不是|报错|检查|扫描|自检")
 
 # 禁止入库（含浏览器登录态或内部记录）。注意 raw/ 只指仓库根目录下的采集目录，
 # 不要误伤 data/contracts/raw/（那是评测样本，本来就该入库）。
