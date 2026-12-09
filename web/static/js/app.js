@@ -6,11 +6,15 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s = '') => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const state = { me: null, samples: [], reviews: [], stats: null, rules: null, eval: null };
+// 结论码与文案必须与 src/verdict.py 的 _VERDICT 一致（tests/test_label_consistency.py 会比对）。
+// 之前这里只有 sign/negotiate/reject/insufficient 四码，缺少 pass/caution，
+// 于是“风险较低”“风险可控”的合同在列表和报告页会显示成“—”。
 const VERDICT = {
-  sign:      { label: '可以签署', desc: '条款整体可接受，没有需要谈判的高风险项', cls: 'tag-low' },
-  negotiate: { label: '先谈判再签署', desc: '存在需要改正的高风险条款，建议谈判后签署', cls: 'tag-mid' },
-  reject:    { label: '不建议按本文签署', desc: '核心条款严重偏向供应商，建议换供应商或重谈', cls: 'tag-high' },
-  insufficient: { label: '材料不足', desc: '缺少判断所需的关键文档，结论不可用', cls: 'tag-neutral' }
+  pass:         { label: '风险较低', desc: '条款整体可接受，没有需要专门谈判的高风险项', cls: 'tag-low' },
+  caution:      { label: '风险可控，可签署', desc: '无高风险项，但中风险条款建议留存清单、续约时一并谈', cls: 'tag-low' },
+  negotiate:    { label: '有保留签署', desc: '先拿到供应商对高风险条款的书面让步，再签', cls: 'tag-mid' },
+  reject:       { label: '不建议按现文本签署', desc: '核心条款严重偏向供应商，先书面谈判，谈不动则暂缓采购', cls: 'tag-high' },
+  insufficient: { label: '无法给出签署结论', desc: '上传的不是采购主协议（客户协议/MSA），先补齐文档', cls: 'tag-neutral' }
 };
 const SEV = { high: '高', medium: '中', low: '低' };
 const SEVCLS = { high: 'high', medium: 'mid', low: 'low' };
