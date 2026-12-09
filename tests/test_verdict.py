@@ -90,6 +90,31 @@ class DocTypeGateTest(unittest.TestCase):
                          ["verdict"]["code"], "reject")
 
 
+class DocTypeArgumentTest(unittest.TestCase):
+    """doc_type 收 str；也接受 classify() 的 DocType，别把正常 MSA 静默判成"无法给出结论"。"""
+
+    def test_accepts_doctype_object(self):
+        from src.doc_type import DocType
+
+        fs = [_f(f"R0{i}", "high") for i in (1, 2, 3)]
+        dt = DocType(type="customer-agreement", warning=None)
+        self.assertEqual(summarize(fs, dt)["verdict"]["code"], "reject")
+        self.assertEqual(summarize(fs, dt), summarize(fs, "customer-agreement"))
+
+    def test_doctype_with_non_agreement_type_still_gated(self):
+        from src.doc_type import DocType
+
+        fs = [_f(f"R0{i}", "high") for i in (1, 2, 3)]
+        dt = DocType(type="user-tos", warning="这是终端用户条款")
+        self.assertEqual(summarize(fs, dt)["verdict"]["code"], "insufficient")
+
+    def test_rejects_nonsense_type(self):
+        """传错类型就报错，不要静默给一个错误结论。"""
+        for bad in (123, 1.5, ["customer-agreement"]):
+            with self.assertRaises(TypeError, msg=repr(bad)):
+                summarize([], bad)
+
+
 class PresentationTest(unittest.TestCase):
     def test_top3_and_ordering(self):
         fs = [_f("R01", "low"), _f("R02", "high", "L3"), _f("R03", "medium"), _f("R04", "high")]

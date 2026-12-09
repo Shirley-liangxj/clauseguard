@@ -56,7 +56,16 @@ def summarize(findings: list[dict], doc_type: str | None = None) -> dict:
     doc_type 不是采购主协议时（ToS/DPA/SLA/Order Form/未识别），
     结论必须变成「信息不足」——拿着终端用户条款谈「能不能签」是产品级错误：
     真正该提醒用户的是「你上传错文件了」，而不是给一个假的签署建议。
+
+    传入 classify() 的返回值（DocType）也可以，这里会取出它的 .type；
+    传其它类型直接报错——若写成「非 str 一律当作非主协议」，误传 DocType
+    会把一份正常 MSA 静默判成「无法给出签署结论」。
     """
+    if doc_type is not None and not isinstance(doc_type, str):
+        coerced = getattr(doc_type, "type", None)
+        if not isinstance(coerced, str):
+            raise TypeError(f"doc_type 应为 str 或 DocType，收到 {type(doc_type).__name__}")
+        doc_type = coerced
     counts = {"high": 0, "medium": 0, "low": 0}
     for f in findings:
         counts[f["severity"]] += 1
