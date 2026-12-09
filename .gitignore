@@ -32,5 +32,6 @@ deploy.env
 xhs_notes/
 raw/
 xhs_*.py
+xhs_*.mjs
 fetch.mjs
 links.mjs
