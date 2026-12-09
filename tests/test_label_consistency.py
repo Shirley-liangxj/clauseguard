@@ -21,6 +21,8 @@ APP_JS = ROOT / "web" / "static" / "js" / "app.js"
 
 # 前端 const VERDICT = { pass: { label: '...' }, ... };
 _ENTRY = re.compile(r"(\w+):\s*\{\s*label:\s*'([^']*)'")
+# 前端 const SEV = { high: '高', ... };（值可能是中文或英文单引号串）
+_ENTRY2 = re.compile(r"(\w+):\s*'([^']*)'")
 
 
 def frontend_labels() -> dict[str, str]:
@@ -51,6 +53,27 @@ class VerdictLabelConsistencyTest(unittest.TestCase):
                 self.assertNotIn(w, item["label"], f"{code}.label 含 {w}")
             for w in ("无效", "违法"):
                 self.assertNotIn(w, item["advice"], f"{code}.advice 含 {w}")
+
+
+class SeverityLabelConsistencyTest(unittest.TestCase):
+    """严重度中文映射同样是前后端各一份拷贝，历史上漂过一次（mid vs medium 导致 Word 导出整列空白）。"""
+
+    def test_same_map_as_exporter(self):
+        from src.exportdoc import SEVERITY_ZH
+
+        src = APP_JS.read_text(encoding="utf-8")
+        block = src.split("const SEV = {", 1)[1].split("};", 1)[0]
+        fe = dict(_ENTRY2.findall(block))
+        self.assertEqual(SEVERITY_ZH, fe, "exportdoc.SEVERITY_ZH 与 app.js SEV 不一致")
+
+    def test_covers_every_rule_severity(self):
+        from src.rules import RULES
+
+        severities = {r["severity"] for r in RULES}
+        src = APP_JS.read_text(encoding="utf-8")
+        block = src.split("const SEV = {", 1)[1].split("};", 1)[0]
+        fe = {k for k, _ in _ENTRY2.findall(block)}
+        self.assertEqual(severities, fe, f"规则里的严重度 {severities} 与前端 {fe} 不齐")
 
 
 if __name__ == "__main__":
