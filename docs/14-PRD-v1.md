@@ -54,7 +54,7 @@
 | 导入 txt/md/docx/文本型 PDF，扫描件明确报错 | `src/ingest.py`（`SUPPORTED` 5 个扩展名） | 静态核对；扫描件路径未跑测 | ✅ 实现 / ⚠️ 扫描件未测 |
 | 6 页面 Web + 账号 + 历史 + Word 导出 | `docs/05` | 浏览器级 E2E **从未走完**（`docs/10:40`）；但 Word 导出已做单元级验证：**发现「中」等级被写成空单元格（`SEVERITY_ZH` 用 `mid`，数据是 `medium`），已修 `src/exportdoc.py:17` 并复测为「中」** | ⚠️ 部分 |
 | 公网部署（nginx + systemd） | `docs/05` | 12-08 记录，现状未复核 | ⚠️ 待复核 |
-| 自动化测试 | `tests/test_llm_merge.py`（标准库 unittest，4 例） | `python -m unittest discover -s tests` | ⚠️ 仅覆盖精修合并契约，其余模块仍无测试 |
+| 自动化测试 | `tests/test_llm_merge.py` + `tests/test_verdict.py`（标准库 unittest，20 例） | `python -m unittest discover -s tests` | ⚠️ 覆盖精修合并契约与结论阈值，检测/抽取/导出仍无测试 |
 
 ## 6. 非功能要求
 
