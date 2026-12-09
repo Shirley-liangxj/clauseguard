@@ -88,6 +88,14 @@ class LandingClaimsTest(unittest.TestCase):
         self.assertFalse(c.rows[2][1], "页脚没免责必须报错")
 
 
+class DeployHygieneTest(unittest.TestCase):
+    def test_deploy_script_must_exclude_local_db(self):
+        """本地库含 pw_hash 与合同原文，部署包不许带走。"""
+        src = (selfcheck.ROOT / "scripts" / "deploy_aliyun.py").read_text(encoding="utf-8")
+        self.assertIn("data/clauseguard.db", src)
+        self.assertIn("data/tmp", src)
+
+
 class HygieneRegexTest(unittest.TestCase):
     def test_root_raw_is_forbidden(self):
         self.assertTrue(selfcheck.FORBIDDEN_TRACKED.search("raw/xhs-note.html"))

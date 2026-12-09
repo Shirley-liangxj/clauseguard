@@ -214,6 +214,13 @@ def main() -> int:
     check_landing_claims(c)
     check_hygiene(c)
 
+    # 部署包不许带走本地库（含用户 pw_hash）与临时文件
+    dep = ROOT / "scripts" / "deploy_aliyun.py"
+    if dep.exists():
+        dt = dep.read_text(encoding="utf-8")
+        bad = [k for k in ("data/clauseguard.db", "data/tmp") if k not in dt]
+        c.add("部署排除本地库与临时目录", not bad,
+              ("部署脚本未排除：" + "、".join(bad) + "（会连用户表一起上传）") if bad else "已排除")
     failed = [r for r in c.rows if not r[1]]
     print("\n" + "=" * 64)
     if failed:
