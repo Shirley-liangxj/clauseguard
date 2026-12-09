@@ -238,6 +238,10 @@ def _set_cookie(resp: Response, token: str) -> None:
 
 @app.post("/api/auth/register")
 def api_register(body: AuthIn):
+    # 公网 demo 挂的是真 key，自助注册 + 无限流 = 任何人注册即可烧额度。
+    # 部署时设 CG_ALLOW_REGISTER=0 关掉自助注册，账号由管理员开；默认 1，不影响本地开发。
+    if os.environ.get("CG_ALLOW_REGISTER", "1").strip() == "0":
+        raise HTTPException(403, "本演示不开放自助注册，请联系管理员开通账号。")
     token, err = register(body.email, body.password, body.name, body.company, body.role)
     if not token:
         raise HTTPException(400, err)

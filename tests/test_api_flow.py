@@ -29,6 +29,42 @@ TOS = "asana-terms"        # 用户条款 → 应该被判"无法给出签署结
 AGREEMENT = "zoom-terms"   # 客户协议 → 应该给出真实结论
 
 
+class RegisterSwitchTest(unittest.TestCase):
+    """公网 demo 的注册闸门：CG_ALLOW_REGISTER=0 时必须拒绝自助注册。
+
+    背景：线上挂的是真 key，且全站无限流——注册口一开，任何人注册就能烧额度。
+    """
+
+    def test_closed_register_returns_403(self):
+        import os
+
+        old = os.environ.get("CG_ALLOW_REGISTER")
+        os.environ["CG_ALLOW_REGISTER"] = "0"
+        try:
+            r = client.post("/api/auth/register", json={
+                "email": "blocked@example.com", "password": "Passw0rd!123",
+                "name": "被挡", "company": "某公司", "role": "采购",
+            })
+        finally:
+            if old is None:
+                os.environ.pop("CG_ALLOW_REGISTER", None)
+            else:
+                os.environ["CG_ALLOW_REGISTER"] = old
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("不开放自助注册", r.text)
+
+    def test_default_stays_open_for_dev(self):
+        """默认不设环境变量时保持开放，否则本地开发和测试全断。"""
+        import os
+
+        os.environ.pop("CG_ALLOW_REGISTER", None)
+        r = client.post("/api/auth/register", json={
+            "email": "dev-open@example.com", "password": "Passw0rd!123",
+            "name": "本地", "company": "某公司", "role": "采购",
+        })
+        self.assertIn(r.status_code, (200, 400))  # 400 = 账号已存在，也算闸门是开的
+
+
 class ApiFlowTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
