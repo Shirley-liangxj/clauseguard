@@ -395,6 +395,7 @@ async function renderReview(id) {
         <span class="tag ${v.cls}">${v.label}</span>
         <h1 style="margin-top:10px">${esc(rep.verdict?.headline || v.label)}</h1>
         <p>${esc(rep.verdict?.reason || v.desc)}</p>
+        <p class="muted" style="font-size:12px;margin-top:8px">${esc(rep.disclaimer || '本报告为条款初筛结果，不构成法律意见；签署前请由执业律师复核。')}</p>
       </div>
       <div class="score">
         <b>${score}</b><span>风险分 / 100</span>

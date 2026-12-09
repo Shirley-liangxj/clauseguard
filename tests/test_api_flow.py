@@ -1,0 +1,144 @@
+"""接口级端到端测试：注册 → 审查 → 报告 → 改判 → 导出 Word。
+
+为什么要有这个：`tests/` 里其它文件都是纯函数单测，证明不了"用户点下去真的有东西出来"。
+浏览器级 E2E 在这台机器的沙箱里跑不了（Playwright 无法 spawn node driver，WinError 5），
+所以退一层用 FastAPI TestClient 把整条接口链路跑通——不启服务、不联网、不碰用户的
+`data/clauseguard.db`（测试自己用 `data/tmp/_api_test.db`）。
+
+顺带守一个曾经的静默 bug：Word 导出的风险等级列曾经整列空白（`mid` vs `medium`）。
+"""
+import pathlib
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from src import store  # noqa: E402
+
+TEST_DB = ROOT / "data" / "tmp" / "_api_test.db"
+
+store.DB_PATH = TEST_DB  # 必须在 import web.app 之前替换，app 里用的是同一个 store 模块
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+import web.app as webapp  # noqa: E402
+
+client = TestClient(webapp.app)
+TOS = "asana-terms"        # 用户条款 → 应该被判"无法给出签署结论"
+AGREEMENT = "zoom-terms"   # 客户协议 → 应该给出真实结论
+
+
+class ApiFlowTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        TEST_DB.parent.mkdir(parents=True, exist_ok=True)
+        TEST_DB.unlink(missing_ok=True)
+        store.init_db()
+        r = client.post("/api/auth/register", json={
+            "email": "pm@example.com", "password": "Passw0rd!123",
+            "name": "测试PM", "company": "示例公司", "role": "采购",
+        })
+        assert r.status_code == 200, r.text
+
+    def test_health(self):
+        d = client.get("/api/health").json()
+        self.assertTrue(d["ok"])
+        self.assertEqual(d["rules"], 18)
+
+    def test_samples_available(self):
+        ids = [s["id"] for s in client.get("/api/samples").json()["samples"]]
+        self.assertIn(AGREEMENT, ids)
+        self.assertIn(TOS, ids)
+
+    def test_create_review_fast_mode_then_read_back(self):
+        """refine=False 走纯规则档：不联网，也应产出结论、候选与被删清单。"""
+        r = client.post("/api/reviews", json={"sample_id": AGREEMENT, "refine": False})
+        self.assertEqual(r.status_code, 200, r.text)
+        body = r.json()
+        rid = body["id"]
+        res = body["result"]
+
+        self.assertFalse(res["used_llm"])
+        self.assertEqual(res["dropped"], [])
+        self.assertGreater(len(res["findings"]), 5, "样例合同应命中多条候选")
+        self.assertIn(res["verdict"]["code"], {"reject", "negotiate", "caution", "pass"})
+        self.assertIn("不构成法律意见", res["disclaimer"], "结论页必须带免责声明")
+
+        # 落库后按 id 取回，数据和接口返回一致
+        got = client.get(f"/api/reviews/{rid}").json()
+        self.assertEqual(got["id"], rid)
+        self.assertEqual(len([i for i in got["items"]]), len(res["findings"]))
+
+    def test_verdict_is_insufficient_for_tos(self):
+        """文档类型闸门：ToS 不能给签署建议，但条款画像要保留。"""
+        r = client.post("/api/reviews", json={"sample_id": TOS, "refine": False})
+        self.assertEqual(r.status_code, 200, r.text)
+        res = r.json()["result"]
+        self.assertEqual(res["verdict"]["code"], "insufficient")
+        self.assertGreater(res["total"], 0)
+
+    def test_status_update_persists(self):
+        """用户改判（采纳/存疑）必须落库，否则刷新就丢——这是 E2E 最容易假过的地方。"""
+        rid = client.post("/api/reviews", json={"sample_id": AGREEMENT, "refine": False}).json()["id"]
+        rule_id = client.get(f"/api/reviews/{rid}").json()["items"][0]["rule_id"]
+        r = client.put(f"/api/reviews/{rid}/items/{rule_id}/status", json={"status": "accepted"})
+        self.assertEqual(r.status_code, 200, r.text)
+        item = next(i for i in client.get(f"/api/reviews/{rid}").json()["items"]
+                    if i["rule_id"] == rule_id)
+        self.assertEqual(item["status"], "accepted")
+
+    def test_export_docx_has_chinese_severity(self):
+        """导出 Word 必须能解析、且风险等级列是中文而不是空白（回归 mid/medium 那个坑）。"""
+        rid = client.post("/api/reviews", json={"sample_id": AGREEMENT, "refine": False}).json()["id"]
+        r = client.get(f"/api/reviews/{rid}/export.docx")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("wordprocessingml", r.headers["content-type"])
+        self.assertEqual(r.content[:2], b"PK", "应是 docx（zip）")
+
+        import io
+
+        from docx import Document
+
+        doc = Document(io.BytesIO(r.content))
+        text = "\n".join(p.text for p in doc.paragraphs)
+        for t in doc.tables:
+            for row in t.rows:
+                text += "\n" + " ".join(c.text for c in row.cells)
+        self.assertIn("客户协议", text)
+        sev_cells = [c.text.strip() for t in doc.tables for row in t.rows for c in row.cells]
+        self.assertIn("高", sev_cells + [s for s in sev_cells])
+        self.assertIn("中", sev_cells, "中风险等级列不应为空（mid/medium 回归点）")
+
+    def test_requires_login(self):
+        anon = TestClient(webapp.app)
+        self.assertEqual(anon.get("/api/reviews").status_code, 401)
+        self.assertEqual(anon.get(f"/api/reviews/{'x' * 6}/export.docx").status_code, 401)
+
+    def test_rejects_short_text(self):
+        r = client.post("/api/reviews", json={"text": "太短了", "refine": False})
+        self.assertEqual(r.status_code, 400)
+
+    def test_rejects_unsupported_upload(self):
+        import base64
+        r = client.post("/api/reviews", json={
+            "filename": "a.exe", "data_b64": base64.b64encode(b"MZ").decode(), "refine": False,
+        })
+        self.assertEqual(r.status_code, 400)
+
+
+class ReportPageDisclaimerTest(unittest.TestCase):
+    """报告页（真正给出"不建议签署"的那个页面）必须自己带免责声明。
+
+    曾经的坑：免责声明只写在 landing/login 和 markdown 渲染里，报告页一句都没有——
+    最该说话的页面上最该有的那句话缺席了。
+    """
+
+    def test_report_page_renders_disclaimer(self):
+        js = (ROOT / "web" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("不构成法律意见", js)
+        self.assertIn("rep.disclaimer", js)
+
+
+if __name__ == "__main__":
+    unittest.main()

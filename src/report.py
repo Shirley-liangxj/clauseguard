@@ -12,6 +12,9 @@ from .verdict import summarize
 _SEV_ZH = {"high": "高", "medium": "中", "low": "低"}
 _SEV_ICON = {"high": "🔴", "medium": "🟠", "low": "🟡"}
 
+# 免责声明只写一份，markdown / JSON / 界面都引用它——三处各写一遍必然漂（报告页曾经就没有）。
+DISCLAIMER = "本报告为条款初筛结果，不构成法律意见；签署前请由执业律师复核。"
+
 
 def render_markdown(text, findings: list[dict], doctype: DocType,
                     source: str = "") -> str:
@@ -78,7 +81,7 @@ def render_markdown(text, findings: list[dict], doctype: DocType,
             ]
 
     lines += ["---", "",
-              "本报告为条款初筛结果，不构成法律意见；签署前请由执业律师复核。", ""]
+              DISCLAIMER, ""]
     return "\n".join(lines)
 
 
@@ -99,5 +102,6 @@ def render_json(text, findings: list[dict], doctype: DocType,
         "by_layer": s["by_layer"],
         "top3": [f["rule_id"] for f in s["top3"]],
         "must_talk": [f["rule_id"] for f in s["must_talk"]],
+        "disclaimer": DISCLAIMER,
         "findings": findings,
     }
