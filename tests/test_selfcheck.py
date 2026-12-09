@@ -1,0 +1,67 @@
+"""自检脚本自己的测试：一个"永远不会报错"的检查等于没有检查。
+
+用临时 md 文件当样本，验证 `scripts/selfcheck.py` 的三条判定确实能红能绿：
+裸引姊妹数字要报错、带限定词不报错、警告句里的关键词不算宣称。
+"""
+import pathlib
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import selfcheck  # noqa: E402
+
+
+class PublicClaimsTest(unittest.TestCase):
+    def setUp(self):
+        self._orig = selfcheck.PUBLIC_DOCS
+        # 不用 tempfile：Windows 沙箱里临时目录的 chmod/清理会 PermissionError（WinError 5）。
+        base = ROOT / "data" / "tmp"
+        base.mkdir(parents=True, exist_ok=True)
+        self.path = base / "_selfcheck_probe.md"
+
+    def tearDown(self):
+        selfcheck.PUBLIC_DOCS = self._orig
+        self.path.unlink(missing_ok=True)
+
+    def _run(self, text: str):
+        self.path.write_text(text, encoding="utf-8")
+        selfcheck.PUBLIC_DOCS = [self.path]
+        c = selfcheck.Checker()
+        selfcheck.check_public_claims(c)
+        return c.rows
+
+    def test_bare_sister_number_is_flagged(self):
+        rows = self._run("全部 6 份合同，准确率 91.7%，召回 100%。\n")
+        self.assertFalse(rows[0][1], "裸引姊妹数字必须报错")
+
+    def test_qualified_sister_number_passes(self):
+        rows = self._run("下表出自姊妹实现，本仓库未复现。\n\n| 全部 6 份 | 24 | 91.7% |\n")
+        self.assertTrue(rows[0][1], "上文已标明归属时，表格行不该报错")
+
+    def test_warning_sentence_is_not_a_claim(self):
+        rows = self._run("- 「用户表示感兴趣」不等于付费或 PMF。\n")
+        self.assertTrue(rows[1][1], "警告句不应被当成宣称")
+
+    def test_real_claim_is_flagged(self):
+        rows = self._run("产品已上线运行，客户在使用。\n")
+        self.assertFalse(rows[1][1], "无证据的用户宣称必须报错")
+
+
+class HygieneRegexTest(unittest.TestCase):
+    def test_root_raw_is_forbidden(self):
+        self.assertTrue(selfcheck.FORBIDDEN_TRACKED.search("raw/xhs-note.html"))
+
+    def test_eval_samples_are_allowed(self):
+        """data/contracts/raw/ 是评测样本，本来就该入库，不能误伤。"""
+        self.assertFalse(selfcheck.FORBIDDEN_TRACKED.search("data/contracts/raw/zoom-terms.txt"))
+
+    def test_cookies_and_internal_notes_are_forbidden(self):
+        for p in ("xhs_login.py", ".xhs-state.json", "docs/09-跨会话对齐（内部）.md",
+                  "data/contracts_lead/gold.jsonl", "config.local.json", ".env"):
+            self.assertTrue(selfcheck.FORBIDDEN_TRACKED.search(p), p)
+
+
+if __name__ == "__main__":
+    unittest.main()
