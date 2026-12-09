@@ -18,6 +18,12 @@ const VERDICT = {
 };
 const SEV = { high: '高', medium: '中', low: '低' };
 const SEVCLS = { high: 'high', medium: 'mid', low: 'low' };
+// 合同状态机（与 src/store.py 的 REVIEW_TRANSITIONS 一致）：open → negotiating → signed。
+const RSTATUS = {
+  open:        { label: '待处理', cls: 'tag-neutral' },
+  negotiating: { label: '谈判中', cls: 'tag-mid' },
+  signed:      { label: '已签署', cls: 'tag-low' },
+};
 
 // 引用片段来自 PDF/HTML 抽取，常带列表符号与多余空白，展示前清一遍
 function cleanQuote(q) {
@@ -77,23 +83,15 @@ async function loadList() {
   state.reviews = d.reviews; state.stats = d.stats;
 }
 
+const dash = { q: '', verdict: '' };
+
 async function renderDashboard() {
   $('#page-title').textContent = '工作台';
   await loadList();
   const s = state.stats || { reviews: 0, hits: 0, high: 0, avg_score: 0 };
-  const rows = state.reviews.map(r => {
-    const v = VERDICT[r.verdict] || { label: '—', cls: 'tag-neutral' };
-    return `<tr data-id="${r.id}">
-      <td><div style="font-weight:500">${esc(r.title)}</div>
-          <div class="muted" style="font-size:12px">${esc(r.vendor || '—')} · ${r.source === 'sample' ? '样例' : r.source === 'upload' ? '上传' : '粘贴'}</div></td>
-      <td><span class="tag ${v.cls}">${v.label}</span></td>
-      <td><b>${r.risk_score}</b><span class="muted"> / 100</span></td>
-      <td>${r.total} 条 <span class="tag tag-high" style="margin-left:4px">高 ${r.high}</span></td>
-      <td class="muted">${r.mode === 'llm' ? '模型精修' : '关键词'}</td>
-      <td class="muted">${fmtTime(r.created_at)}</td>
-      <td style="text-align:right"><button class="btn btn-sm btn-ghost" data-del="${r.id}" data-title="${esc(r.title)}">删除</button></td>
-    </tr>`;
-  }).join('');
+  const all = state.reviews;
+  const verdictOpts = [['', '全部结论'], ...Object.entries(VERDICT).map(([k, v]) => [k, v.label])]
+    .map(([k, label]) => `<option value="${k}"${dash.verdict === k ? ' selected' : ''}>${esc(label)}</option>`).join('');
 
   $('#view').innerHTML = `
     <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:22px">
@@ -115,10 +113,17 @@ async function renderDashboard() {
     <div class="panel">
       <div class="panel-h"><h3>最近审查</h3><div class="sp"></div>
         <span class="muted" style="font-size:12.5px">点任意一行查看报告</span></div>
-      ${state.reviews.length ? `<table class="table"><thead><tr>
-        <th>合同</th><th>结论</th><th>风险分</th><th>命中</th><th>模式</th><th>时间</th><th></th>
-      </tr></thead><tbody>${rows}</tbody></table>` :
-      `<div class="empty"><div class="big">▤</div>还没有审查记录。<a href="#/new" style="color:var(--accent)">审第一份合同 →</a></div>`}
+      <div class="panel-b" style="padding-bottom:2px">
+        <div class="dash-tools">
+          <input id="rev-q" type="search" placeholder="搜索合同名 / 供应商" value="${esc(dash.q)}" aria-label="搜索合同">
+          <select id="rev-verdict" aria-label="按结论筛选">${verdictOpts}</select>
+          <span class="muted" id="rev-count" style="font-size:12.5px"></span>
+        </div>
+      </div>
+      <table class="table" id="rev-table"><thead><tr>
+        <th>合同</th><th>状态</th><th>结论</th><th>风险分</th><th>命中</th><th>模式</th><th>时间</th><th></th>
+      </tr></thead><tbody id="rev-body"></tbody></table>
+      <div id="rev-empty"></div>
     </div>
 
     <div class="panel">
@@ -128,16 +133,57 @@ async function renderDashboard() {
       </div>
     </div>`;
 
-  $$('#view tbody tr').forEach(tr => tr.onclick = e => {
-    if (e.target.dataset.del) return;
-    location.hash = `#/review/${tr.dataset.id}`;
-  });
-  $$('#view [data-del]').forEach(b => b.onclick = async e => {
-    e.stopPropagation();
-    if (!confirm(`删除「${b.dataset.title}」的审查记录？`)) return;
-    await api(`api/reviews/${b.dataset.del}`, { method: 'DELETE' });
-    toast('已删除'); renderDashboard();
-  });
+  const tbody = $('#rev-body');
+  const table = $('#rev-table');
+  const emptyBox = $('#rev-empty');
+
+  const rowHTML = r => {
+    const v = VERDICT[r.verdict] || { label: '—', cls: 'tag-neutral' };
+    const st = RSTATUS[r.status] || RSTATUS.open;
+    return `<tr data-id="${r.id}">
+      <td><div style="font-weight:500">${esc(r.title)}</div>
+          <div class="muted" style="font-size:12px">${esc(r.vendor || '—')} · ${r.source === 'sample' ? '样例' : r.source === 'upload' ? '上传' : '粘贴'}</div></td>
+      <td><span class="tag ${st.cls}">${st.label}</span></td>
+      <td><span class="tag ${v.cls}">${v.label}</span></td>
+      <td><b>${r.risk_score}</b><span class="muted"> / 100</span></td>
+      <td>${r.total} 条 <span class="tag tag-high" style="margin-left:4px">高 ${r.high}</span></td>
+      <td class="muted">${r.mode === 'llm' ? '模型精修' : '关键词'}</td>
+      <td class="muted">${fmtTime(r.created_at)}</td>
+      <td style="text-align:right"><button class="btn btn-sm btn-ghost" data-del="${r.id}" data-title="${esc(r.title)}">删除</button></td>
+    </tr>`;
+  };
+
+  const paint = () => {
+    const q = dash.q.trim().toLowerCase();
+    const list = all.filter(r => {
+      const hay = `${r.title || ''} ${r.vendor || ''}`.toLowerCase();
+      return (!q || hay.includes(q)) && (!dash.verdict || r.verdict === dash.verdict);
+    });
+    $('#rev-count').textContent = `当前筛选 ${list.length} 份 / 共 ${all.length} 份`;
+    if (!all.length) {
+      table.style.display = 'none';
+      emptyBox.innerHTML = `<div class="empty"><div class="big">▤</div>还没有审查记录。<a href="#/new" style="color:var(--accent)">审第一份合同 →</a></div>`;
+      return;
+    }
+    table.style.display = '';
+    emptyBox.innerHTML = list.length ? '' : `<div class="empty" style="padding:26px"><div class="big">⌕</div>没有匹配的合同，换个关键词或结论筛选。</div>`;
+    tbody.innerHTML = list.map(rowHTML).join('');
+    $$('#rev-body tr').forEach(tr => tr.onclick = e => {
+      if (e.target.dataset.del) return;
+      location.hash = `#/review/${tr.dataset.id}`;
+    });
+    $$('#rev-body [data-del]').forEach(b => b.onclick = async e => {
+      e.stopPropagation();
+      if (!confirm(`删除「${b.dataset.title}」的审查记录？`)) return;
+      await api(`api/reviews/${b.dataset.del}`, { method: 'DELETE' });
+      toast('已删除'); renderDashboard();
+    });
+  };
+
+  $('#rev-q').oninput = e => { dash.q = e.target.value; paint(); };
+  $('#rev-verdict').onchange = e => { dash.verdict = e.target.value; paint(); };
+  paint();
+
   $$('#view [data-sample]').forEach(b => b.onclick = () => runReview({ sample_id: b.dataset.sample }));
 }
 
@@ -304,6 +350,9 @@ async function renderReview(id) {
   const score = r.risk_score || 0;
   const counts = { high: r.high, mid: r.mid, low: r.low };
   const layers = rep.by_layer || [];
+  const rst = RSTATUS[r.status] || RSTATUS.open;
+  const advance = r.status === 'open' ? { to: 'negotiating', label: '标记为谈判中' }
+    : r.status === 'negotiating' ? { to: 'signed', label: '标记为已签署' } : null;
 
   const layerBars = layers.map(L => {
     const c = L.counts || { high: 0, medium: 0, low: 0 };
@@ -389,6 +438,8 @@ async function renderReview(id) {
         </div>
       </div>
       <div style="flex:1"></div>
+      <span class="tag ${rst.cls}" id="contract-status" style="align-self:center" title="合同状态">合同状态：${rst.label}</span>
+      ${advance ? `<button class="btn" id="advance">${advance.label}</button>` : ''}
       <button class="btn" id="export">导出 Word</button>
       <button class="btn btn-accent" id="mail">✉ 生成谈判邮件</button>
       <button class="btn" id="reopen">重新审查</button>
@@ -449,6 +500,13 @@ async function renderReview(id) {
       renderReview(id);
     } catch (e) { toast(e.message); }
   });
+  if (advance) $('#advance').onclick = async () => {
+    try {
+      await api(`api/reviews/${r.id}/status`, { method: 'PUT', body: JSON.stringify({ status: advance.to }) });
+      toast(advance.to === 'signed' ? '已标记为签署（终态）' : '已采纳审查结论');
+      renderReview(id);
+    } catch (e) { toast(e.message); }
+  };
   $('#mail').onclick = () => openNegotiationMail(r, findings, mustIds, itemStatus);
   $('#export').onclick = () => { location.href = `api/reviews/${r.id}/export.docx`; };
   $('#reopen').onclick = () => {

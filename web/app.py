@@ -423,6 +423,24 @@ def api_item_status(rid: str, rule_id: str, body: ItemStatusIn, request: Request
     return {"ok": True, "status": body.status}
 
 
+class ReviewStatusIn(BaseModel):
+    status: str  # negotiating / signed（open 是初态，不需要手动写）
+
+
+@app.put("/api/reviews/{rid}/status")
+def api_review_status(rid: str, body: ReviewStatusIn, request: Request):
+    """推进合同状态：open → negotiating → signed，跳步会被 400 拒绝。"""
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    ok, why = store.set_review_status(rid, body.status, u["id"])
+    if not ok:
+        if why == "审查记录不存在":
+            raise HTTPException(404, why)
+        raise HTTPException(400, why)
+    return {"ok": True, "status": body.status}
+
+
 # ---------------------------------------------------------------- 元信息
 
 @app.get("/api/health")

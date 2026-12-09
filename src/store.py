@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS reviews (
     low         INTEGER,
     mode        TEXT,              -- llm / keyword
     elapsed_ms  INTEGER,
+    status      TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'negotiating', 'signed')),  -- 合同状态机：open → negotiating → signed
     text        TEXT,              -- 原文（便于"重新审查"）
     report      TEXT,              -- 完整 JSON
     created_at  REAL NOT NULL
@@ -88,6 +90,60 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
+def _migrate_reviews_status(conn: sqlite3.Connection) -> None:
+    """旧库的 reviews.status 跟上状态机改名：accepted → negotiating。"""
+    rcols = [r[1] for r in conn.execute("PRAGMA table_info(reviews)")]
+    if not rcols:
+        return
+    if "status" not in rcols:
+        conn.execute(
+            "ALTER TABLE reviews ADD COLUMN status TEXT NOT NULL DEFAULT 'open' "
+            "CHECK (status IN ('open', 'negotiating', 'signed'))"
+        )
+        return
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='reviews'"
+    ).fetchone()
+    # 旧表 CHECK 里还是 accepted：SQLite 改不了 CHECK，只能按新定义重建表。
+    if "'accepted'" not in (row["sql"] or ""):
+        return
+    conn.executescript("""
+    ALTER TABLE reviews RENAME TO reviews_old;
+    CREATE TABLE reviews (
+        id          TEXT PRIMARY KEY,
+        user_id     TEXT,
+        title       TEXT NOT NULL,
+        vendor      TEXT,
+        source      TEXT,
+        doc_type    TEXT,
+        chars       INTEGER,
+        verdict     TEXT,
+        risk_score  INTEGER,
+        total       INTEGER,
+        high        INTEGER,
+        mid         INTEGER,
+        low         INTEGER,
+        mode        TEXT,
+        elapsed_ms  INTEGER,
+        status      TEXT NOT NULL DEFAULT 'open'
+                    CHECK (status IN ('open', 'negotiating', 'signed')),
+        text        TEXT,
+        report      TEXT,
+        created_at  REAL NOT NULL
+    );
+    INSERT INTO reviews (id,user_id,title,vendor,source,doc_type,chars,verdict,
+                         risk_score,total,high,mid,low,mode,elapsed_ms,status,
+                         text,report,created_at)
+    SELECT id,user_id,title,vendor,source,doc_type,chars,verdict,
+           risk_score,total,high,mid,low,mode,elapsed_ms,
+           CASE status WHEN 'accepted' THEN 'negotiating' ELSE status END,
+           text,report,created_at
+    FROM reviews_old;
+    DROP TABLE reviews_old;
+    CREATE INDEX IF NOT EXISTS idx_reviews_user ON reviews(user_id, created_at DESC);
+    """)
+
+
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
@@ -95,6 +151,40 @@ def init_db() -> None:
         cols = [r[1] for r in conn.execute("PRAGMA table_info(review_items)")]
         if cols and "status" not in cols:
             conn.execute("ALTER TABLE review_items ADD COLUMN status TEXT DEFAULT 'open'")
+        _migrate_reviews_status(conn)
+
+
+# 合同状态是单向闭环：open → negotiating → signed（signed 为终态）。
+# 条款级的 flagged/dismissed 不是合同状态，不能作为 reviews.status 写入。
+REVIEW_STATUSES = ("open", "negotiating", "signed")
+REVIEW_TRANSITIONS: dict[str, set[str]] = {
+    "open": {"negotiating"},
+    "negotiating": {"signed"},
+    "signed": set(),
+}
+
+
+def set_review_status(review_id: str, status: str, user_id: str | None = None) -> tuple[bool, str]:
+    """推进合同状态。返回 (是否成功, 失败原因)。
+
+    只允许 open → negotiating → signed；跳步、回退、未知状态值都拒绝。
+    CHECK 约束是第二道闸门：即使有人绕过这里写库，'dismissed' 也进不了 reviews.status。
+    """
+    if status not in REVIEW_STATUSES:
+        return False, "无效的合同状态"
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT status, user_id FROM reviews WHERE id = ?", (review_id,)
+        ).fetchone()
+        if not row:
+            return False, "审查记录不存在"
+        if user_id and row["user_id"] not in (None, user_id):
+            return False, "审查记录不存在"
+        current = row["status"] or "open"
+        if status not in REVIEW_TRANSITIONS.get(current, set()):
+            return False, f"合同状态只能按 open → negotiating → signed 推进（当前 {current}）"
+        conn.execute("UPDATE reviews SET status = ? WHERE id = ?", (status, review_id))
+    return True, ""
 
 
 def set_item_status(review_id: str, rule_id: str, status: str) -> bool:
@@ -206,7 +296,7 @@ def save_review(user_id: str | None, payload: dict[str, Any]) -> str:
 def list_reviews(user_id: str, limit: int = 50) -> list[dict]:
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id,title,vendor,source,doc_type,verdict,risk_score,total,high,mode,created_at "
+            "SELECT id,title,vendor,source,doc_type,verdict,risk_score,total,high,mode,status,created_at "
             "FROM reviews WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
             (user_id, limit),
         ).fetchall()

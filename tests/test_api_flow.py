@@ -163,6 +163,46 @@ class ApiFlowTest(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
 
 
+class ReviewStatusApiTest(unittest.TestCase):
+    """合同状态接口：open → negotiating → signed，跳步 400；未登录不能改。"""
+
+    @classmethod
+    def setUpClass(cls):
+        r = client.post("/api/auth/login", json={
+            "email": "pm@example.com", "password": "Passw0rd!123",
+        })
+        assert r.status_code == 200, r.text
+
+    def _new_review(self):
+        return client.post("/api/reviews", json={
+            "sample_id": AGREEMENT, "refine": False,
+        }).json()["id"]
+
+    def test_status_advances_step_by_step(self):
+        rid = self._new_review()
+        self.assertEqual(client.get(f"/api/reviews/{rid}").json()["status"], "open")
+
+        r = client.put(f"/api/reviews/{rid}/status", json={"status": "signed"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("open → negotiating → signed", r.text)
+
+        self.assertEqual(client.put(f"/api/reviews/{rid}/status",
+                                    json={"status": "negotiating"}).status_code, 200)
+        self.assertEqual(client.put(f"/api/reviews/{rid}/status",
+                                    json={"status": "signed"}).status_code, 200)
+        self.assertEqual(client.get(f"/api/reviews/{rid}").json()["status"], "signed")
+
+        # 终态不能再回退
+        self.assertEqual(client.put(f"/api/reviews/{rid}/status",
+                                    json={"status": "negotiating"}).status_code, 400)
+
+    def test_status_requires_login(self):
+        rid = self._new_review()
+        anon = TestClient(webapp.app)
+        self.assertEqual(anon.put(f"/api/reviews/{rid}/status",
+                                  json={"status": "negotiating"}).status_code, 401)
+
+
 class ReportPageDisclaimerTest(unittest.TestCase):
     """报告页（真正给出"不建议签署"的那个页面）必须自己带免责声明。
 
