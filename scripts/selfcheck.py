@@ -5,10 +5,12 @@
 - 接手的 AI / 面试官：`python scripts/selfcheck.py` 就能复现全部关键结论。
 
 它**只做离线检查**，不调模型、不联网、不改任何文件：
-  1) 跑单元测试（tests/，26 例）；
+  1) 跑单元测试（tests/，数量以实际输出为准，本文不写死）；
   2) 重算规则档基线（2 份标注合同），核对 TP/FP/FN 与 P/R/F1；
   3) 扫对外文档里的"高危数字/措辞"，没带限定词的直接报错；
-  4) 查仓库卫生（禁入库文件有没有混进来、未跟踪文件清单）。
+  4) 核对演示脚本里的数字与实跑一致（改规则没改稿子，这里会红）；
+  5) 核对落地页指标标注、样本数、免责与三条限定；
+  6) 查仓库卫生（禁入库文件、部署包是否带走本地库、未跟踪文件清单）。
 
 退出码：0 = 全绿；1 = 有 ❌。
 """
@@ -21,6 +23,14 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+# Windows 的管道/重定向默认走 GBK，打 ❌ 会抛 UnicodeEncodeError 直接崩；这里兜底成 utf-8
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 ANNOT_DIR = ROOT / "data" / "contracts" / "annotations"
 RAW_DIR = ROOT / "data" / "contracts" / "raw"
 

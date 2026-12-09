@@ -110,5 +110,22 @@ class HygieneRegexTest(unittest.TestCase):
             self.assertTrue(selfcheck.FORBIDDEN_TRACKED.search(p), p)
 
 
+class ProdCheckContractTest(unittest.TestCase):
+    """prod_check 的意义就是盯住历史上真出过的那几条旧文案，不许被顺手删掉。"""
+
+    def test_forbidden_patterns_cover_known_incidents(self):
+        import prod_check
+        joined = "".join(prod_check.FORBIDDEN_IN_LANDING)
+        for bad in ("13 份人工标注", "精修后条款召回率", "≈19s"):
+            self.assertIn(bad, joined, bad)
+
+    def test_required_patterns_cover_fixes(self):
+        import prod_check
+        joined = "".join(prod_check.REQUIRED_IN_LANDING)
+        self.assertIn("精确率", joined)
+        self.assertIn("不构成法律意见", prod_check.REQUIRED_IN_APP_JS[0]
+                      + "".join(prod_check.REQUIRED_IN_LANDING))
+
+
 if __name__ == "__main__":
     unittest.main()
