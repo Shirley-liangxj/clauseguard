@@ -34,6 +34,7 @@
       盯住自动续约、责任上限、数据训练权、单方变更这些采购方最容易吃亏的条款。
       每一条结论都能点回原文，不给"AI 说了算"的结论。
     </p>
+    <p class="value-line"><b>一句话：</b>签前把这份合同里必须谈的条款挑出来，按风险排好队，带着原文去谈。</p>
     <div class="hero-cta">
       <a class="btn btn-primary btn-lg" href="login#register">免费开始审查</a>
       <a class="btn btn-lg" href="login">用演示账号看看</a>
@@ -96,21 +97,31 @@
 </section>
 
 <section class="section wrap" id="how" style="padding-top:0">
-  <div class="steps">
+  <div class="section-head">
+    <span class="eyebrow">怎么用</span>
+    <h2>从一份合同到一张谈判清单，四步</h2>
+    <p>不是把整份合同丢给模型"总结一下"，而是每一步都留下可核对的中间产物：候选、证据、处置状态。</p>
+  </div>
+  <div class="steps four">
     <div class="step">
       <div class="n">01 / 上传</div>
       <h4>把协议丢进来</h4>
       <p>支持 .docx / .pdf / .txt，或直接用内置的 Zoom、Asana、Microsoft 样例。</p>
     </div>
     <div class="step">
-      <div class="n">02 / 审查</div>
-      <h4>三层跑一遍</h4>
-      <p>先判文档类型，再跑 18 条规则找候选，最后由模型保留/删除并解释理由。</p>
+      <div class="n">02 / 初筛</div>
+      <h4>先规则，后模型</h4>
+      <p>判文档类型，跑 18 条规则找候选；模型只保留/删除候选并给理由，不凭空生成结论。</p>
     </div>
     <div class="step">
-      <div class="n">03 / 决策</div>
-      <h4>拿结论去谈判</h4>
-      <p>签署结论 + 风险分 + 必谈清单，导出 Word 报告，带着条款编号去找供应商。</p>
+      <div class="n">03 / 谈判清单</div>
+      <h4>哪几条必须谈</h4>
+      <p>按高/中/低分层出必谈清单，每条可「采纳 / 挂起待法务 / 标为误报」，并生成谈判邮件。</p>
+    </div>
+    <div class="step">
+      <div class="n">04 / 签署</div>
+      <h4>把状态走完</h4>
+      <p>合同状态从「待处理 → 谈判中 → 已签署」，签署后归档；同一份合同可做两版对比，看风险有没有谈下来。</p>
     </div>
   </div>
 </section>
@@ -130,6 +141,25 @@
       <tr><td>成本</td><td class="no">每次全量推理</td><td class="yes">规则层零成本，模型只做复核</td></tr>
       <tr><td>结果稳定性</td><td class="no">同一份合同两次结论可能不同</td><td class="yes">规则层确定性输出，模型只增删候选</td></tr>
     </table>
+  </div>
+  <div class="journey">
+    <h3>别人做整条链路，我们只把一段做深</h3>
+    <p>一份采购合同从发现到续约可以拆成六段：发现选型 → 审查前配置 → 上传解析 → 审查改判 → 谈判回稿 → 签署续约。ClauseGuard 把「上传 → 初筛 → 谈判清单 → 签署」做深，其余几段明确不做——这是取舍，不是遗漏。</p>
+    <div class="journey-row">
+      <span class="tag tag-low">✓ 上传解析</span>
+      <span class="tag tag-low">✓ 分层审查</span>
+      <span class="tag tag-low">✓ 谈判清单 / 邮件</span>
+      <span class="tag tag-low">✓ 签署状态 / 两版对比</span>
+      <span class="tag tag-neutral">— 模板库</span>
+      <span class="tag tag-neutral">— 审批流</span>
+      <span class="tag tag-neutral">— 电子签</span>
+      <span class="tag tag-neutral">— 续约提醒</span>
+    </div>
+    <div class="tradeoffs">
+      <div><b>不做模板库 / 审批流</b><span>那是 CLM 的活；我们只回答"这份合同哪几条要谈"。</span></div>
+      <div><b>不做 Word 修订</b><span>用户是采购，终点是一封谈判邮件，不是自己动手改条款。</span></div>
+      <div><b>不做电子签 / 续约台账</b><span>签完就交给 CLM 或合同台账，我们只把审查和谈判这一段做透。</span></div>
+    </div>
   </div>
 </section>
 
