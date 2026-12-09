@@ -69,7 +69,13 @@ LLM 被限制成**只能删、不能加**——这是刻意的产品约束：让
 
 - 关键词检测：**约 25–35 ms / 份**（27,340 字，18 条规则，纯 CPU；2026-12-09 七次实测 25.0–31.6 ms，另一次系统负载下 47.0 ms）
 - 完整审查（含 LLM 精修）：**~20 s / 份**（一次批量调用，约 10 条候选一起判）
-- 复现：`python scripts/eval.py`；看波动：`python scripts/eval_variance.py 3`
+- 复现（按顺序，全部离线可用；除精修档外都不花模型额度）：
+  ```bash
+  python scripts/eval.py                 # 两档 P/R/F1 + 报告（0.65→1.00 的来源；精修档需 key）
+  python scripts/eval_ablation.py --raw-only   # 纯规则档归因，不联网
+  python scripts/eval_ablation.py        # 完整归因（需 key）：删对/删错/漏召 各几条
+  python scripts/eval_variance.py 3      # 连跑 3 次看区间（需 key；当前因额度紧张暂停）
+  ```
 
 **为什么指标写成一个区间？**
 LLM 精修不是完全确定性的。连跑 3 次的结果是：精确率 **3/3 次都是 100%**，
@@ -167,6 +173,7 @@ clauseguard/
 ├── scripts/
 │   ├── serve.py        一条命令起服务
 │   ├── eval.py         评测：两档对比 + 报告
+│   ├── eval_ablation.py 归因：LLM 删对了什么、删错了什么
 │   ├── clean_raw.py    原始文本清洗
 │   ├── screenshot.py   Chrome headless 批量出图
 │   ├── deploy_aliyun.py  一键部署到 Linux（venv + systemd）
