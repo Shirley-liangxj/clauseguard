@@ -14,7 +14,7 @@ VERDICT_ZH = {
     "reject": "不建议按本文签署",
     "insufficient": "材料不足，无法判断",
 }
-SEVERITY_ZH = {"high": "高", "mid": "中", "low": "低"}
+SEVERITY_ZH = {"high": "高", "medium": "中", "low": "低"}
 
 
 def _shade(cell, hex_color: str) -> None:
