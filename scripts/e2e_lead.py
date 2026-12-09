@@ -108,7 +108,16 @@ def main() -> int:
         check("未登录不能改条款状态", st == 401, f"{st}")
 
         st, body, _ = req("GET", f"/api/reviews/{rid}/compare", cookie=cookie)
-        check("两版对比接口可用", st == 200 and "available" in body, f"{st} available={body.get('available')}")
+        check("首版没有上一版，available=False", st == 200 and body.get("available") is False, f"{st} available={body.get('available')}")
+
+        ids = [x["id"] for x in (req("GET", "/api/samples")[1].get("samples") or [])]
+        other = ids[1] if len(ids) > 1 else sid
+        st, body, _ = req("POST", "/api/reviews", {"sample_id": other, "refine": False, "title": "验收-张三SaaS采购协议"}, cookie)
+        rid2 = body.get("id")
+        st, body, _ = req("GET", f"/api/reviews/{rid2}/compare", cookie=cookie)
+        resolved = body.get("resolved") or body.get("fixed") or []
+        check("同 title 第二版能对比出变化", st == 200 and body.get("available") is True,
+              f"{st} available={body.get('available')} resolved={len(resolved)} delta={body.get('delta') or body.get('changes')}")
         st, raw, _ = req("GET", f"/api/reviews/{rid}/export.docx", cookie=cookie, raw=True)
         check("导出 Word 可下载", st == 200 and raw[:2] == b"PK", f"{st} {len(raw)}B")
         st, page, _ = req("GET", "/app", cookie=cookie, raw=True)
