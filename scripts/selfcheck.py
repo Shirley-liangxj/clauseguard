@@ -181,6 +181,27 @@ def check_demo_facts(c: Checker, demo_text: str | None = None) -> None:
           else "稿子里找不到/已过时：" + "、".join(missing))
 
 
+def check_landing_claims(c: Checker, html: str | None = None) -> None:
+    """落地页是最容易被外人打开的一页，它的数字必须与实测口径一致。"""
+    if html is None:
+        f = ROOT / "web" / "static" / "landing.html"
+        html = f.read_text(encoding="utf-8") if f.exists() else ""
+
+    # 1) 65% -> 100% 是精确率；召回率是 100% -> 92.3-100%，别把两者标反
+    mislabel = "65% \u2192 100%</b><span>\u7cbe\u4fee\u540e\u6761\u6b3e\u53ec\u56de\u7387</span>" in html
+    c.add("\u843d\u5730\u9875\u6307\u6807\u6807\u6ce8\u4e0e\u5b9e\u6d4b\u53e3\u5f84\u4e00\u81f4", not mislabel,
+          "65% \u662f\u7cbe\u786e\u7387\uff0c\u4e0d\u662f\u53ec\u56de\u7387" if mislabel else "\u53e3\u5f84\u6b63\u786e")
+    # 2) 评测样本是 2 份合同 13 条标注，不是 13 份合同
+    wrong_n = "13 \u4efd\u4eba\u5de5\u6807\u6ce8" in html
+    c.add("\u843d\u5730\u9875\u6837\u672c\u6570\u4e0d\u88ab\u653e\u5927", not wrong_n,
+          "\u5199\u6210 13 \u4efd\u5408\u540c\uff0c\u5b9e\u4e3a 2 \u4efd / 13 \u6761" if wrong_n else "2 \u4efd / 13 \u6761")
+    # 3) 免责声明与三条限定必须在页脚出现
+    need = ["\u4e0d\u6784\u6210\u6cd5\u5f8b\u610f\u89c1", "\u65e0\u771f\u5b9e\u7528\u6237\u9a8c\u8bc1", "\u65e0\u4eba\u5de5\u901a\u8bfb\u57fa\u7ebf"]
+    miss = [w for w in need if w not in html]
+    c.add("\u843d\u5730\u9875\u514d\u8d23\u4e0e\u9650\u5b9a\u9f50\u5168", not miss,
+          "\u7f3a\uff1a" + "\u3001".join(miss) if miss else "\u514d\u8d23 + \u4e09\u6761\u9650\u5b9a\u5747\u5728")
+
+
 def main() -> int:
     print("=" * 64)
     print("ClauseGuard 一键自检（离线，不调模型，不改文件）")
@@ -190,6 +211,7 @@ def main() -> int:
     check_baseline(c)
     check_public_claims(c)
     check_demo_facts(c)
+    check_landing_claims(c)
     check_hygiene(c)
 
     failed = [r for r in c.rows if not r[1]]

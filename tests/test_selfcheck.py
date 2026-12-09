@@ -63,6 +63,31 @@ class DemoFactsTest(unittest.TestCase):
         self.assertFalse(c.rows[0][1], "过时数字必须报错")
 
 
+class LandingClaimsTest(unittest.TestCase):
+    GOOD = ('<b>65% \u2192 100%</b><span>\u7cbe\u786e\u7387\uff1a\u89c4\u5219\u6863 \u2192 \u52a0\u6a21\u578b\u590d\u6838</span>'
+            '\u8bc4\u6d4b\u6307\u6807\u6765\u81ea 2 \u4efd\u5408\u540c\u4e0a\u7684 13 \u6761\u4eba\u5de5\u81ea\u6807\u6ce8'
+            '\u4e0d\u6784\u6210\u6cd5\u5f8b\u610f\u89c1 \u65e0\u771f\u5b9e\u7528\u6237\u9a8c\u8bc1 \u65e0\u4eba\u5de5\u901a\u8bfb\u57fa\u7ebf')
+
+    def test_good_landing_passes(self):
+        c = selfcheck.Checker()
+        selfcheck.check_landing_claims(c, html=self.GOOD)
+        self.assertTrue(all(r[1] for r in c.rows), [r for r in c.rows if not r[1]])
+
+    def test_mislabeled_metric_and_inflated_sample_are_flagged(self):
+        c = selfcheck.Checker()
+        bad = ('<b>65% \u2192 100%</b><span>\u7cbe\u4fee\u540e\u6761\u6b3e\u53ec\u56de\u7387</span>'
+               '\u8bc4\u6d4b\u6307\u6807\u6765\u81ea 13 \u4efd\u4eba\u5de5\u6807\u6ce8\u5408\u540c')
+        selfcheck.check_landing_claims(c, html=bad)
+        failed = "".join(r[0] for r in c.rows if not r[1])
+        self.assertIn("\u6307\u6807\u6807\u6ce8", failed)
+        self.assertIn("\u6837\u672c\u6570", failed)
+
+    def test_missing_disclaimer_is_flagged(self):
+        c = selfcheck.Checker()
+        selfcheck.check_landing_claims(c, html=self.GOOD.replace("\u4e0d\u6784\u6210\u6cd5\u5f8b\u610f\u89c1", ""))
+        self.assertFalse(c.rows[2][1], "页脚没免责必须报错")
+
+
 class HygieneRegexTest(unittest.TestCase):
     def test_root_raw_is_forbidden(self):
         self.assertTrue(selfcheck.FORBIDDEN_TRACKED.search("raw/xhs-note.html"))
