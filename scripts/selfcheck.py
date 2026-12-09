@@ -63,7 +63,7 @@ class Checker:
 
 
 def check_tests(c: Checker) -> None:
-    print("\n[1/4] 单元测试")
+    print("\n[1/6] 单元测试")
     proc = subprocess.run(
         [sys.executable, "-m", "unittest", "discover", "-s", "tests"],
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -78,7 +78,7 @@ def check_tests(c: Checker) -> None:
 
 
 def check_baseline(c: Checker) -> None:
-    print("\n[2/4] 规则档基线（对外承诺的核心数字）")
+    print("\n[2/6] 规则档基线（对外承诺的核心数字）")
     if not (ANNOT_DIR.is_dir() and RAW_DIR.is_dir()):
         c.warn("规则档基线", "样本不在仓库里，跳过")
         return
@@ -106,7 +106,7 @@ def check_baseline(c: Checker) -> None:
 
 
 def check_public_claims(c: Checker) -> None:
-    print("\n[3/4] 对外文档口径")
+    print("\n[3/6] 对外文档口径")
     bad_number: list[str] = []
     bad_claim: list[str] = []
     for path in PUBLIC_DOCS:
@@ -128,7 +128,7 @@ def check_public_claims(c: Checker) -> None:
 
 
 def check_hygiene(c: Checker) -> None:
-    print("\n[4/4] 仓库卫生")
+    print("\n[5/6] 仓库卫生")
     status = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT,
                             capture_output=True, text=True, encoding="utf-8", errors="replace")
     tracked = subprocess.run(["git", "ls-files"], cwd=ROOT,
@@ -146,6 +146,41 @@ def check_hygiene(c: Checker) -> None:
         c.add("工作区无待决文件", True, "干净")
 
 
+def check_demo_facts(c: Checker, demo_text: str | None = None) -> None:
+    """演示脚本里的数字必须等于现场真跑出来的数字。
+
+    这一条防的是最尴尬的失败：稿子上写"8 条命中、商务层 3 条"，上台点开却是 10 条、
+    4 条——面试官不会说，但你已经不可信了。规则一改，这里就会红。
+    """
+    print("\n[4/6] 演示脚本与实测一致")
+    raw = RAW_DIR / "zoom-terms.txt"
+    demo = ROOT / "docs" / "08-五分钟演示脚本.md"
+    if not raw.is_file() or (demo_text is None and not demo.is_file()):
+        c.warn("演示脚本", "样例脚本或合同不在仓库里，跳过")
+        return
+    sys.path.insert(0, str(ROOT))
+    from src.detector import detect
+    from src.doc_type import classify
+    from src.verdict import summarize
+
+    text = raw.read_text(encoding="utf-8")
+    findings = detect(text)
+    s = summarize(findings, classify(text).type)
+    by_layer = {x["layer"]: x["total"] for x in s["by_layer"]}
+    doc = demo_text if demo_text is not None else demo.read_text(encoding="utf-8")
+    expected = [
+        f"{len(findings)} 条命中",
+        f"高 {s['counts']['high']} / 中 {s['counts']['medium']} / 低 {s['counts']['low']}",
+        f"商务层 {by_layer.get('L1', 0)} 条",
+        f"服务层 {by_layer.get('L2', 0)} 条",
+        f"法律风险层 {by_layer.get('L4', 0)} 条",
+    ]
+    missing = [e for e in expected if e not in doc]
+    c.add("演示脚本数字", not missing,
+          "与实测一致：" + "、".join(expected) if not missing
+          else "稿子里找不到/已过时：" + "、".join(missing))
+
+
 def main() -> int:
     print("=" * 64)
     print("ClauseGuard 一键自检（离线，不调模型，不改文件）")
@@ -154,6 +189,7 @@ def main() -> int:
     check_tests(c)
     check_baseline(c)
     check_public_claims(c)
+    check_demo_facts(c)
     check_hygiene(c)
 
     failed = [r for r in c.rows if not r[1]]

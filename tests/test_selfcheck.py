@@ -49,6 +49,20 @@ class PublicClaimsTest(unittest.TestCase):
         self.assertFalse(rows[1][1], "无证据的用户宣称必须报错")
 
 
+class DemoFactsTest(unittest.TestCase):
+    """演示稿数字必须等于实跑数字；这条检查本身也得能红。"""
+
+    def test_current_demo_matches(self):
+        c = selfcheck.Checker()
+        selfcheck.check_demo_facts(c)
+        self.assertTrue(c.rows[0][1], c.rows[0][2])
+
+    def test_stale_demo_is_flagged(self):
+        c = selfcheck.Checker()
+        selfcheck.check_demo_facts(c, demo_text="8 条命中，商务层 3 条。")
+        self.assertFalse(c.rows[0][1], "过时数字必须报错")
+
+
 class HygieneRegexTest(unittest.TestCase):
     def test_root_raw_is_forbidden(self):
         self.assertTrue(selfcheck.FORBIDDEN_TRACKED.search("raw/xhs-note.html"))
