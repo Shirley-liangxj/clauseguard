@@ -247,6 +247,29 @@ class ShareApiTest(unittest.TestCase):
         self.assertEqual(anon.get("/api/share/not-a-real-token").status_code, 404)
 
 
+class CompareApiTest(unittest.TestCase):
+    """两版对比接口：要登录；没有上一版时返回 available=False 而不是 404。"""
+
+    @classmethod
+    def setUpClass(cls):
+        r = client.post("/api/auth/login", json={
+            "email": "pm@example.com", "password": "Passw0rd!123",
+        })
+        assert r.status_code == 200, r.text
+
+    def test_compare_requires_login(self):
+        rid = client.post("/api/reviews", json={"sample_id": AGREEMENT, "refine": False}).json()["id"]
+        self.assertEqual(TestClient(webapp.app).get(f"/api/reviews/{rid}/compare").status_code, 401)
+
+    def test_compare_returns_previous_version(self):
+        first = client.post("/api/reviews", json={"sample_id": AGREEMENT, "refine": False}).json()["id"]
+        second = client.post("/api/reviews", json={"sample_id": AGREEMENT, "refine": False}).json()["id"]
+        d = client.get(f"/api/reviews/{second}/compare").json()
+        self.assertTrue(d["available"])
+        self.assertEqual(d["previous"]["id"], first)
+        self.assertIn("resolved", d)
+
+
 class ReportPageDisclaimerTest(unittest.TestCase):
     """报告页（真正给出"不建议签署"的那个页面）必须自己带免责声明。
 

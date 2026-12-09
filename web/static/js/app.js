@@ -335,6 +335,35 @@ async function runReview(payload) {
 }
 
 /* ------------------------------------------------ 审查报告 */
+async function loadCompare(r) {
+  const box = $('#review-compare');
+  if (!box) return;
+  try {
+    const d = await api(`api/reviews/${r.id}/compare`);
+    if (!d.available) return;
+    const p = d.previous, c = d.current;
+    const delta = k => {
+      const a = p[k] || 0, b = c[k] || 0;
+      return a === b ? `${a} 条` : `${a} → ${b} 条`;
+    };
+    const chips = ids => ids.map(x => `<span class="chip">${esc(x)}</span>`).join(' ');
+    box.innerHTML = `<div class="cmp-banner">
+      <div class="cmp-head"><b>上一版对比</b>
+        <span class="muted">上一版审查于 ${fmtTime(p.created_at)} · 风险分 ${p.risk_score} → ${c.risk_score}</span></div>
+      <div class="cmp-grid">
+        <span>高风险 ${delta('high')}</span>
+        <span>中风险 ${delta('mid')}</span>
+        <span>低风险 ${delta('low')}</span>
+        <span>命中 ${delta('total')}</span>
+      </div>
+      ${(d.resolved || []).length
+        ? `<div class="cmp-note">这一版不再命中（上一版有、这一版没有）：${chips(d.resolved)}</div>`
+        : '<div class="cmp-note muted">两版保留的条款一致，没有消失的命中。</div>'}
+      ${(d.added || []).length ? `<div class="cmp-note">这一版新增：${chips(d.added)}</div>` : ''}
+    </div>`;
+  } catch (e) { /* 对比是增强信息，加载失败不影响报告阅读 */ }
+}
+
 async function renderReview(id, shareToken = null) {
   const readonly = !!shareToken;
   $('#page-title').textContent = readonly ? '审查报告（只读分享）' : '审查报告';
@@ -449,6 +478,8 @@ async function renderReview(id, shareToken = null) {
       <button class="btn" id="reopen">重新审查</button>`}
     </div>
 
+    <div id="review-compare"></div>
+
     <div class="verdict">
       <div>
         <span class="tag ${v.cls}">${v.label}</span>
@@ -497,6 +528,7 @@ async function renderReview(id, shareToken = null) {
     $$('#view [data-pane]').forEach(p => p.style.display = p.dataset.pane === b.dataset.tab ? 'block' : 'none');
   });
   $('#pdf').onclick = () => window.print();
+  if (!readonly) loadCompare(r);
 
   if (!readonly) {
   $$('#view .acts [data-st]').forEach(b => b.onclick = async () => {

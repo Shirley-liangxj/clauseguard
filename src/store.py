@@ -334,6 +334,52 @@ def get_review(rid: str, user_id: str | None = None) -> dict | None:
         return _hydrate_review(conn, row)
 
 
+def _kept_rule_ids(review: dict) -> set[str]:
+    return {it["rule_id"] for it in review.get("items", []) if it.get("kept")}
+
+
+def compare_with_previous(rid: str, user_id: str | None = None) -> dict | None:
+    """同一 title 的上一版审查对比；没有上一版时 available 为 False。
+
+    对比只看两版都保留（kept）的条款：上一版有、这一版没有的记为 resolved，
+    这一版新增的记为 added。风险分与高/中/低条数直接给前后值。
+    """
+    cur = get_review(rid, user_id)
+    if not cur:
+        return None
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT * FROM reviews
+               WHERE user_id IS ? AND title = ? AND id != ?
+                 AND (created_at < ? OR (created_at = ? AND rowid <
+                      (SELECT rowid FROM reviews WHERE id = ?)))
+               ORDER BY created_at DESC, rowid DESC LIMIT 1""",
+            (cur["user_id"], cur["title"], rid, cur["created_at"], cur["created_at"], rid),
+        ).fetchone()
+        if not row:
+            return {"available": False}
+        prev = _hydrate_review(conn, row)
+
+    prev_ids, cur_ids = _kept_rule_ids(prev), _kept_rule_ids(cur)
+    return {
+        "available": True,
+        "previous": {
+            "id": prev["id"], "created_at": prev["created_at"],
+            "verdict": prev["verdict"], "risk_score": prev["risk_score"],
+            "high": prev["high"], "mid": prev["mid"], "low": prev["low"],
+            "total": prev["total"],
+        },
+        "current": {
+            "id": cur["id"], "created_at": cur["created_at"],
+            "verdict": cur["verdict"], "risk_score": cur["risk_score"],
+            "high": cur["high"], "mid": cur["mid"], "low": cur["low"],
+            "total": cur["total"],
+        },
+        "resolved": sorted(prev_ids - cur_ids),
+        "added": sorted(cur_ids - prev_ids),
+    }
+
+
 # ------------------------------------------------------------------ 只读分享
 
 def create_share_token(review_id: str, user_id: str) -> str | None:

@@ -369,6 +369,18 @@ def api_get_review(rid: str, request: Request):
     return r
 
 
+@app.get("/api/reviews/{rid}/compare")
+def api_compare_review(rid: str, request: Request):
+    """同一 title 的上一版对比；没有上一版时返回 available=False。"""
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    d = store.compare_with_previous(rid, u["id"])
+    if d is None:
+        raise HTTPException(404, "审查记录不存在")
+    return d
+
+
 @app.post("/api/reviews/{rid}/share")
 def api_create_share(rid: str, request: Request):
     """签发只读分享 token；分享页只能读，不能改状态。"""
