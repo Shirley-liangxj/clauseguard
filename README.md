@@ -75,7 +75,10 @@ LLM 被限制成**只能删、不能加**——这是刻意的产品约束：让
   python scripts/eval_ablation.py --raw-only   # 纯规则档归因，不联网
   python scripts/eval_ablation.py        # 完整归因（需 key）：删对/删错/漏召 各几条
   python scripts/eval_variance.py 3      # 连跑 3 次看区间（需 key；当前因额度紧张暂停）
+  python scripts/e2e_local.py            # 浏览器点击走查 7 环节（离线，不花额度）
   ```
+  浏览器走查需要先起服务：`python -m uvicorn web.app:app --port 8011`，另开终端跑 `e2e_local.py`；
+  想验证别的地址用 `CG_BASE=http://host/path python scripts/e2e_local.py`。
 
 **为什么指标写成一个区间？**
 LLM 精修不是完全确定性的。连跑 3 次的结果是：精确率 **3/3 次都是 100%**，
@@ -189,6 +192,7 @@ clauseguard/
 │   ├── deploy_nginx.py   子路径反代（复用 80 端口，不动安全组）
 │   ├── smoke_api.py      API 冒烟：注册→审查→处置→badcase→导出，18 项断言
 │   ├── remote_smoke.sh   在服务器上跑 smoke_api.py
+│   ├── e2e_local.py      浏览器点击走查（7 环节，离线）
 │   └── remote_sshot.py   服务器上 Playwright 走查 + 截图回传
 ├── data/
 │   ├── contracts/      3 份真实协议 + 人工标注

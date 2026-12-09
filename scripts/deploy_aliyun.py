@@ -22,7 +22,15 @@ HOST = os.environ.get("CG_HOST", "")
 USER = os.environ.get("CG_USER", "root")
 PASS = os.environ.get("CG_PASS", "")
 REMOTE = "/opt/clauseguard"
-EXCLUDE = {".git", "__pycache__", "node_modules", "docs/screenshots", "data/contracts_lead", "data/reports_lead", "_shots"}
+EXCLUDE = {
+    ".git", "__pycache__", "node_modules", "docs/screenshots", "data/contracts_lead",
+    "data/reports_lead", "_shots", "raw", "xhs_notes", ".xhs-profile",
+    "docs/09-", "docs/12-", "docs/13-",
+    # 本地库含 users.pw_hash 与全部合同原文；临时目录是草稿与测试产物
+    "data/clauseguard.db", "data/tmp", ".env", "config.local.json",
+}
+# 抓取脚本与登录态一律不上服务器：它们含浏览器 Cookie，属于本地隐私数据
+EXCLUDE_FILE_PREFIX = ("xhs_", "fetch.mjs", "links.mjs", ".xhs-state.json")
 
 
 def pack() -> bytes:
@@ -31,6 +39,8 @@ def pack() -> bytes:
         for p in ROOT.rglob("*"):
             rel = p.relative_to(ROOT).as_posix()
             if any(rel == e or rel.startswith(e + "/") for e in EXCLUDE):
+                continue
+            if p.name.startswith(EXCLUDE_FILE_PREFIX) or rel in EXCLUDE_FILE_PREFIX:
                 continue
             if p.is_file() and p.suffix not in {".pyc", ".log"}:
                 tar.add(p, arcname=rel)
@@ -104,7 +114,9 @@ WantedBy=multi-user.target
     print("[service]", out)
 
     code, out, _ = sh(client, "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9000/")
-    print("[verify] 本机访问 8000 →", out)
+    print("[verify] 本机访问 9000 →", out)
+    if out not in {"200", "307", "302"}:
+        print("[warn] 服务没起来或端口不对，请查 journalctl -u clauseguard")
 
     code, out, _ = sh(client, "python3 -c \"import socket;s=socket.socket();s.bind(('0.0.0.0',9000));print('bind ok')\" 2>&1 | tail -1")
     print("[note]", out or "端口被服务占用（正常）")
