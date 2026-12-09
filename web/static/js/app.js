@@ -335,9 +335,10 @@ async function runReview(payload) {
 }
 
 /* ------------------------------------------------ 审查报告 */
-async function renderReview(id) {
-  $('#page-title').textContent = '审查报告';
-  const r = await api(`api/reviews/${id}`);
+async function renderReview(id, shareToken = null) {
+  const readonly = !!shareToken;
+  $('#page-title').textContent = readonly ? '审查报告（只读分享）' : '审查报告';
+  const r = readonly ? await api(`/api/share/${shareToken}`) : await api(`api/reviews/${id}`);
   const rep = r.report || {};
   const v = VERDICT[r.verdict] || { label: '—', desc: '', cls: 'tag-neutral' };
   const findings = rep.findings || [];
@@ -351,7 +352,7 @@ async function renderReview(id) {
   const counts = { high: r.high, mid: r.mid, low: r.low };
   const layers = rep.by_layer || [];
   const rst = RSTATUS[r.status] || RSTATUS.open;
-  const advance = r.status === 'open' ? { to: 'negotiating', label: '标记为谈判中' }
+  const advance = readonly ? null : r.status === 'open' ? { to: 'negotiating', label: '标记为谈判中' }
     : r.status === 'negotiating' ? { to: 'signed', label: '标记为已签署' } : null;
 
   const layerBars = layers.map(L => {
@@ -401,12 +402,12 @@ async function renderReview(id) {
           </div>
           <div class="sug"><b>建议：</b>${esc(f.suggestion || '')}</div>
           ${f.market ? `<div class="mkt"><b>市场基准</b>${esc(f.market)}</div>` : ''}
-          <div class="acts" data-rid="${esc(f.rule_id)}">
+            ${readonly ? '' : `<div class="acts" data-rid="${esc(f.rule_id)}">
             <button class="btn btn-sm ${itemStatus[f.rule_id] === 'accepted' ? 'btn-primary' : ''}" data-st="accepted">✓ 采纳建议</button>
             <button class="btn btn-sm ${itemStatus[f.rule_id] === 'flagged' ? 'btn-accent' : ''}" data-st="flagged">⏸ 挂起待法务</button>
             <button class="btn btn-sm btn-ghost" data-st="dismissed">✕ 标为误报</button>
             ${itemStatus[f.rule_id] && itemStatus[f.rule_id] !== 'open' ? `<span class="tag ${ST[itemStatus[f.rule_id]].cls} st-tag">${ST[itemStatus[f.rule_id]].label}</span>` : ''}
-          </div>
+          </div>`}
         </div>`).join('');
   }).join('');
 
@@ -428,7 +429,8 @@ async function renderReview(id) {
   const textHTML = `<pre class="mono" style="white-space:pre-wrap;max-height:520px;overflow:auto;background:#FAFAF8;border:1px solid var(--line-2);border-radius:8px;padding:14px">${esc((r.text || '').slice(0, 20000))}</pre>`;
 
   $('#view').innerHTML = `
-    <a href="#/dashboard" class="muted" style="font-size:12.5px">← 返回工作台</a>
+    ${readonly ? '<a href="/" class="muted" style="font-size:12.5px">← 返回首页</a>'
+               : '<a href="#/dashboard" class="muted" style="font-size:12.5px">← 返回工作台</a>'}
     <div style="display:flex;align-items:flex-end;gap:14px;margin:10px 0 18px">
       <div>
         <h1 style="font-size:24px">${esc(r.title)}</h1>
@@ -440,9 +442,11 @@ async function renderReview(id) {
       <div style="flex:1"></div>
       <span class="tag ${rst.cls}" id="contract-status" style="align-self:center" title="合同状态">合同状态：${rst.label}</span>
       ${advance ? `<button class="btn" id="advance">${advance.label}</button>` : ''}
-      <button class="btn" id="export">导出 Word</button>
+      ${readonly ? '' : '<button class="btn" id="share">复制分享链接</button>'}
+      <button class="btn" id="pdf">导出 PDF</button>
+      ${readonly ? '' : `<button class="btn" id="export">导出 Word</button>
       <button class="btn btn-accent" id="mail">✉ 生成谈判邮件</button>
-      <button class="btn" id="reopen">重新审查</button>
+      <button class="btn" id="reopen">重新审查</button>`}
     </div>
 
     <div class="verdict">
@@ -492,6 +496,9 @@ async function renderReview(id) {
     $$('#view [data-tab]').forEach(x => x.classList.toggle('on', x === b));
     $$('#view [data-pane]').forEach(p => p.style.display = p.dataset.pane === b.dataset.tab ? 'block' : 'none');
   });
+  $('#pdf').onclick = () => window.print();
+
+  if (!readonly) {
   $$('#view .acts [data-st]').forEach(b => b.onclick = async () => {
     const rid = b.closest('.acts').dataset.rid, st = b.dataset.st;
     try {
@@ -518,6 +525,16 @@ async function renderReview(id) {
     $('#mc').onclick = () => $('#modal-bg').classList.remove('on');
     $('#mo').onclick = () => { $('#modal-bg').classList.remove('on'); runReview({ text: r.text, title: r.title }); };
   };
+  $('#share').onclick = async () => {
+    try {
+      const s = await api(`api/reviews/${r.id}/share`, { method: 'POST' });
+      const url = `${location.origin}${s.url}`;
+      try { await navigator.clipboard.writeText(url); }
+      catch { window.prompt('复制只读分享链接', url); }
+      toast('只读分享链接已复制');
+    } catch (e) { toast(e.message); }
+  };
+  }
 }
 
 /* ------------------------------------------------ 谈判邮件（goHeather 的 Finalize 思路） */
@@ -669,6 +686,18 @@ async function logout() {
 }
 
 async function boot() {
+  const sm = location.pathname.match(/^\/share\/([A-Za-z0-9_-]+)$/);
+  if (sm) {
+    document.body.classList.add('share-mode');
+    $('#llm-tag').style.display = 'none';
+    $('#btn-logout').style.display = 'none';
+    try {
+      await renderReview(null, sm[1]);
+    } catch (e) {
+      $('#view').innerHTML = `<div class="empty"><div class="big">!</div>${esc(e.message)}</div>`;
+    }
+    return;
+  }
   try {
     const me = await api('api/me');
     state.me = me.user; state.llm = me.llm; state.model = me.model;

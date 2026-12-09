@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 import sqlite3
 import time
 import uuid
@@ -74,6 +75,13 @@ CREATE TABLE IF NOT EXISTS badcases (
     rule_id     TEXT,
     kind        TEXT,              -- miss / false_positive
     note        TEXT,
+    created_at  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS share_tokens (
+    token       TEXT PRIMARY KEY,  -- secrets.token_urlsafe(24)，只用于只读分享
+    review_id   TEXT NOT NULL,
+    user_id     TEXT,
     created_at  REAL NOT NULL
 );
 
@@ -303,6 +311,19 @@ def list_reviews(user_id: str, limit: int = 50) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def _hydrate_review(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    review = dict(row)
+    items = conn.execute(
+        "SELECT rule_id,layer,severity,quote,signals,suggestion,kept,status FROM review_items WHERE review_id = ?",
+        (row["id"],),
+    ).fetchall()
+    review["report"] = json.loads(review.get("report") or "{}")
+    review["items"] = [
+        {**dict(i), "signals": json.loads(i["signals"] or "[]")} for i in items
+    ]
+    return review
+
+
 def get_review(rid: str, user_id: str | None = None) -> dict | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM reviews WHERE id = ?", (rid,)).fetchone()
@@ -310,16 +331,39 @@ def get_review(rid: str, user_id: str | None = None) -> dict | None:
             return None
         if user_id and row["user_id"] not in (None, user_id):
             return None
-        review = dict(row)
-        items = conn.execute(
-            "SELECT rule_id,layer,severity,quote,signals,suggestion,kept,status FROM review_items WHERE review_id = ?",
-            (rid,),
-        ).fetchall()
-    review["report"] = json.loads(review.get("report") or "{}")
-    review["items"] = [
-        {**dict(i), "signals": json.loads(i["signals"] or "[]")} for i in items
-    ]
-    return review
+        return _hydrate_review(conn, row)
+
+
+# ------------------------------------------------------------------ 只读分享
+
+def create_share_token(review_id: str, user_id: str) -> str | None:
+    """为一份审查记录签发只读 token；不是自己的记录返回 None。"""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id FROM reviews WHERE id = ? AND (user_id = ? OR user_id IS NULL)",
+            (review_id, user_id),
+        ).fetchone()
+        if not row:
+            return None
+        token = secrets.token_urlsafe(24)
+        conn.execute(
+            "INSERT INTO share_tokens (token,review_id,user_id,created_at) VALUES (?,?,?,?)",
+            (token, review_id, user_id, time.time()),
+        )
+        return token
+
+
+def get_review_by_token(token: str) -> dict | None:
+    """按分享 token 取报告（不校验登录，只读）。token 不存在返回 None。"""
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT r.* FROM share_tokens s JOIN reviews r ON r.id = s.review_id
+               WHERE s.token = ?""",
+            (token,),
+        ).fetchone()
+        if not row:
+            return None
+        return _hydrate_review(conn, row)
 
 
 def delete_review(rid: str, user_id: str) -> bool:

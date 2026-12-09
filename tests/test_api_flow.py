@@ -203,6 +203,50 @@ class ReviewStatusApiTest(unittest.TestCase):
                                   json={"status": "negotiating"}).status_code, 401)
 
 
+class ShareApiTest(unittest.TestCase):
+    """只读分享：签发要登录，打开不要登录，页面里没有写接口可调。"""
+
+    @classmethod
+    def setUpClass(cls):
+        r = client.post("/api/auth/login", json={
+            "email": "pm@example.com", "password": "Passw0rd!123",
+        })
+        assert r.status_code == 200, r.text
+
+    def _new_review(self):
+        return client.post("/api/reviews", json={
+            "sample_id": AGREEMENT, "refine": False,
+        }).json()["id"]
+
+    def test_share_requires_login_and_reads_without_login(self):
+        rid = self._new_review()
+        anon = TestClient(webapp.app)
+        self.assertEqual(anon.post(f"/api/reviews/{rid}/share").status_code, 401)
+
+        r = client.post(f"/api/reviews/{rid}/share")
+        self.assertEqual(r.status_code, 200)
+        token = r.json()["token"]
+        self.assertGreaterEqual(len(token), 32)
+        self.assertEqual(r.json()["url"], f"/share/{token}")
+
+        data = anon.get(f"/api/share/{token}")
+        self.assertEqual(data.status_code, 200)
+        self.assertTrue(data.json()["readonly"])
+        self.assertEqual(data.json()["id"], rid)
+
+        page = anon.get(f"/share/{token}")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("text/html", page.headers.get("content-type", ""))
+        self.assertIn("ClauseGuard", page.text)
+        self.assertEqual(anon.put(f"/api/reviews/{rid}/status",
+                                  json={"status": "negotiating"}).status_code, 401)
+
+    def test_invalid_token_is_404(self):
+        anon = TestClient(webapp.app)
+        self.assertEqual(anon.get("/share/not-a-real-token").status_code, 404)
+        self.assertEqual(anon.get("/api/share/not-a-real-token").status_code, 404)
+
+
 class ReportPageDisclaimerTest(unittest.TestCase):
     """报告页（真正给出"不建议签署"的那个页面）必须自己带免责声明。
 

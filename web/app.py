@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -214,6 +214,21 @@ def app_page(request: Request):
     return _page("app.html")
 
 
+@app.get("/share/{token}")
+def share_page(token: str):
+    """只读分享页：同一个 app.html + 同一套报告渲染，未知 token 给失效页。"""
+    if not store.get_review_by_token(token):
+        return HTMLResponse(
+            "<!doctype html><meta charset='utf-8'><title>链接已失效</title>"
+            "<div style='font-family:system-ui;max-width:560px;margin:120px auto;text-align:center'>"
+            "<h1 style='font-size:22px'>分享链接不存在或已失效</h1>"
+            "<p style='color:#66707A'>请让分享者重新生成链接。</p>"
+            "<a href='/' style='color:#17415C'>返回首页</a></div>",
+            status_code=404,
+        )
+    return _page("app.html")
+
+
 @app.get("/static/{path:path}")
 def static_file(path: str):
     f = STATIC / path
@@ -352,6 +367,27 @@ def api_get_review(rid: str, request: Request):
     if not r:
         raise HTTPException(404, "审查记录不存在")
     return r
+
+
+@app.post("/api/reviews/{rid}/share")
+def api_create_share(rid: str, request: Request):
+    """签发只读分享 token；分享页只能读，不能改状态。"""
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    token = store.create_share_token(rid, u["id"])
+    if not token:
+        raise HTTPException(404, "审查记录不存在")
+    return {"ok": True, "token": token, "url": f"/share/{token}"}
+
+
+@app.get("/api/share/{token}")
+def api_shared_review(token: str):
+    """公开只读接口：不校验登录，只返回报告数据。"""
+    r = store.get_review_by_token(token)
+    if not r:
+        raise HTTPException(404, "分享链接不存在或已失效")
+    return {**r, "readonly": True}
 
 
 @app.delete("/api/reviews/{rid}")
