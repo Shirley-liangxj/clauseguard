@@ -47,14 +47,14 @@
 | 承诺 | 实现位置 | 证据 / 复现 | 状态 |
 |---|---|---|---|
 | 4 层 × 14 子类元数据，13 个有自动规则 | `src/taxonomy.py`（`SUBCLASSES` 14 项）、`src/rules.py`（18 条，去重 13 个子类） | `python -c "from src import taxonomy, rules"` | ✅ 实测 |
-| 规则宽召回 + 模型只删不增 | `src/detector.py:104-121`（每规则取最密集上下文，单条候选）、`src/llm.py` | `scripts/eval_ablation.py`；6 类归因；**规则档 2026-12-09 本机离线复现 TP13/FP7/FN0 = P .650 / R 1.000 / F1 .788** | ✅ 实现，评测仅 2 份/13 条 |
+| 规则宽召回 + 模型只删不增 | `src/detector.py:104-121`（每规则取最密集上下文，单条候选）、`src/llm.py`（**已加固：模型未提及的候选一律保留**） | `scripts/eval_ablation.py`；6 类归因；**规则档 2026-12-09 本机离线复现 TP13/FP7/FN0 = P .650 / R 1.000 / F1 .788**；合并契约有单测 | ✅ 实现，评测仅 2 份/13 条 |
 | 五档结论 + 必谈清单 | `src/verdict.py`（`_VERDICT` 5 档、`_WEIGHT` high 15 / medium 6 / low 2） | 静态核对阈值：高≥3 `reject` / 高1–2 `negotiate` / 高0且中≥2 `caution` / 其余 `pass`，`insufficient` 由文档闸门触发 | ✅ 实现 / ⚠️ 无自动化测试 |
 | 文档类型闸门（6 类） | `src/doc_type.py`（customer-agreement / user-tos / dpa / sla / order-form / unknown） | 静态核对 6 类齐全；`classify` 对 3 份样例分别判为 user-tos / customer-agreement / 其他 | ✅ 实现 / ⚠️ 无自动化 |
 | 导入 txt/md/docx/文本型 PDF，扫描件明确报错 | `src/ingest.py` | 手测 | ✅ |
 | 导入 txt/md/docx/文本型 PDF，扫描件明确报错 | `src/ingest.py`（`SUPPORTED` 5 个扩展名） | 静态核对；扫描件路径未跑测 | ✅ 实现 / ⚠️ 扫描件未测 |
 | 6 页面 Web + 账号 + 历史 + Word 导出 | `docs/05` | 浏览器级 E2E **从未走完**（`docs/10:40`）；但 Word 导出已做单元级验证：**发现「中」等级被写成空单元格（`SEVERITY_ZH` 用 `mid`，数据是 `medium`），已修 `src/exportdoc.py:17` 并复测为「中」** | ⚠️ 部分 |
 | 公网部署（nginx + systemd） | `docs/05` | 12-08 记录，现状未复核 | ⚠️ 待复核 |
-| 自动化测试 | — | 仓库无 `test_*.py`；只有 eval / smoke 脚本 | ❌ **已知缺口** |
+| 自动化测试 | `tests/test_llm_merge.py`（标准库 unittest，4 例） | `python -m unittest discover -s tests` | ⚠️ 仅覆盖精修合并契约，其余模块仍无测试 |
 
 ## 6. 非功能要求
 

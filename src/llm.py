@@ -150,12 +150,16 @@ def refine_detailed(candidates: list[dict], doc_type: str = "") -> dict:
     if decisions is None:
         return {"findings": candidates, "dropped": [], "used_llm": False}
 
-    keep = {d["rule_id"] for d in decisions if d.get("keep")}
-    reasons = {d["rule_id"]: d.get("reason", "") for d in decisions}
+    by_id = {d["rule_id"]: d for d in decisions if isinstance(d, dict) and d.get("rule_id")}
 
-    kept, dropped = [], []
+    kept, dropped, unmentioned = [], [], 0
     for c in candidates:
-        if c["rule_id"] in keep:
+        d = by_id.get(c["rule_id"])
+        if d is None:
+            # 模型没提到的候选一律保留：漏掉一条真风险，比多留一条误报贵得多
+            unmentioned += 1
+            kept.append(c)
+        elif d.get("keep"):
             kept.append(c)
         else:
             dropped.append({
@@ -165,8 +169,10 @@ def refine_detailed(candidates: list[dict], doc_type: str = "") -> dict:
                 "layer": c["layer"],
                 "subclass": c.get("subclass", ""),
                 "quote": c["quote"],
-                "reason": reasons.get(c["rule_id"], "模型判定为误报"),
+                "reason": d.get("reason") or "模型判定为误报",
             })
+    if unmentioned:
+        print(f"[llm] 模型未提及 {unmentioned} 条候选，已按宁多勿漏保留")
     if dropped:
         print(f"[llm] 精修删除误报 {len(dropped)} 条：{', '.join(d['rule_id'] for d in dropped)}")
     return {"findings": kept, "dropped": dropped, "used_llm": True}
