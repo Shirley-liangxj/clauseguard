@@ -563,3 +563,10 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .rn-high{background:#FDF3F4;border-left-color:var(--high)}
 .rn-mid{background:#FCF7EE;border-left-color:var(--mid)}
 .rn-low{background:#F1F8F4;border-left-color:var(--low)}
+
+/* 审查溯源条 */
+.trace{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:10px 16px;margin:14px 0 4px;
+  background:#F7F4EE;border:1px solid var(--line);border-radius:10px;font-size:12.5px;color:var(--muted)}
+.trace b{color:var(--ink);font-weight:600}
+.trace-note{margin-left:auto;font-size:11.5px;color:#9A9385}
+@media (max-width:900px){.trace-note{margin-left:0}}

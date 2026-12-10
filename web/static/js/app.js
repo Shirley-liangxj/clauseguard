@@ -710,6 +710,15 @@ async function renderReview(id, shareToken = null) {
       </div>
     </div>
 
+    <div class="trace">
+      <span><b>${esc(rep.doc_type_zh || '类型未判定')}</b></span>
+      <span>全文 ${Number(rep.chars || 0).toLocaleString()} 字</span>
+      <span>规则命中 <b>${findings.length + (rep.dropped || []).length}</b> 条${(rep.dropped || []).length ? ` → 过滤 ${rep.dropped.length} 条 → 保留 <b>${findings.length}</b> 条` : ''}</span>
+      <span>用时 ${rep.elapsed_ms != null ? rep.elapsed_ms + ' ms' : '—'}</span>
+      <span>${r.mode === 'llm' ? '规则档 + 模型复核' : '仅规则档'}</span>
+      <span class="trace-note">这些数字是本次审查的原始过程记录，用于核对结论怎么来的</span>
+    </div>
+
     ${rep.doc_type_warning ? `<div class="panel" style="border-color:#E8D3B4;background:#FDF8F0">
       <div class="panel-b" style="font-size:13px;color:#7A5321">⚠ ${esc(rep.doc_type_warning)}</div></div>` : ''}
 
