@@ -79,6 +79,10 @@ async function route() {
     $('#view').innerHTML = `<div class="empty"><div class="big">!</div>${esc(e.message)}</div>`;
   }
 }
+document.addEventListener('click', (e) => {
+  const a = e.target.closest && e.target.closest('a[data-rule]');
+  if (a) state.ruleFocus = a.dataset.rule;
+});
 window.addEventListener('hashchange', route);
 
 /* ------------------------------------------------ 工作台 */
@@ -597,7 +601,7 @@ async function renderReview(id, shareToken = null) {
         <div class="item ${SEVCLS[sev]}" id="f-${esc(f.rule_id)}">
           <div class="item-h">
             <span class="tag tag-${SEVCLS[sev]}">${SEV[sev]}</span>
-            <span class="rid">${esc(f.rule_id)}</span>
+            <a class="rid ridlink" href="#/rules" data-rule="${esc(f.rule_id)}" title="查看这条规则的判据卡">${esc(f.rule_id)}</a>
             <h4>${esc(f.name || f.title)}</h4>
             <div style="flex:1"></div>
             ${mustIds.includes(f.rule_id) ? '<span class="tag tag-brand">必谈</span>' : ''}
@@ -906,6 +910,12 @@ async function renderRules() {
     <p class="muted" style="font-size:12px;margin-top:16px">「典型原文」为按常见 SaaS 条款改写的示意写法，不是任何厂商的真实原文，不能作为证据引用。</p>`;
 
   const box = $('#rq');
+  if (state.ruleFocus) {
+    const fid = state.ruleFocus; state.ruleFocus = null;
+    box.value = fid; box.dispatchEvent(new Event('input'));
+    const card = [...document.querySelectorAll('.rcard')].find(el => el.querySelector('.rid')?.textContent.trim() === fid);
+    if (card) { card.open = true; setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60); }
+  }
   box.addEventListener('input', () => {
     const q = box.value.trim().toLowerCase();
     document.querySelectorAll('.rcard').forEach(el => {
