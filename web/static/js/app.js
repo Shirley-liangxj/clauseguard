@@ -460,30 +460,31 @@ async function renderReview(id, shareToken = null) {
   $('#view').innerHTML = `
     ${readonly ? '<a href="/" class="muted" style="font-size:12.5px">← 返回首页</a>'
                : '<a href="#/dashboard" class="muted" style="font-size:12.5px">← 返回工作台</a>'}
-    <div style="display:flex;align-items:flex-end;gap:14px;margin:10px 0 18px">
-      <div>
-        <h1 style="font-size:24px">${esc(r.title)}</h1>
-        <div class="muted" style="font-size:12.5px;margin-top:4px">
+    <div class="rep-head">
+      <div class="rep-title">
+        <h1>${esc(r.title)}</h1>
+        <div class="rep-meta">
           ${esc(r.vendor || '—')} · ${esc(rep.doc_type_zh || r.doc_type || '')} · ${r.chars} 字 ·
           ${r.mode === 'llm' ? '模型精修' : '关键词模式'} · 耗时 ${((r.elapsed_ms||0)/1000).toFixed(1)}s · ${fmtTime(r.created_at)}
+          <span class="tag ${rst.cls}" id="contract-status" title="合同状态">合同状态：${rst.label}</span>
         </div>
       </div>
-      <div style="flex:1"></div>
-      <span class="tag ${rst.cls}" id="contract-status" style="align-self:center" title="合同状态">合同状态：${rst.label}</span>
-      ${advance ? `<button class="btn" id="advance">${advance.label}</button>` : ''}
-      ${readonly ? '' : '<button class="btn" id="share">复制分享链接</button>'}
-      <button class="btn" id="pdf">导出 PDF</button>
-      ${readonly ? '' : `<button class="btn" id="export">导出 Word</button>
-      <button class="btn btn-accent" id="mail">✉ 生成谈判邮件</button>
-      <button class="btn" id="reopen">重新审查</button>`}
+      <div class="rep-actions">
+        ${advance ? `<button class="btn" id="advance">${advance.label}</button>` : ''}
+        ${readonly ? '' : '<button class="btn" id="share">复制分享链接</button>'}
+        <button class="btn" id="pdf">导出 PDF</button>
+        ${readonly ? '' : `<button class="btn" id="export">导出 Word</button>
+        <button class="btn btn-accent" id="mail">✉ 生成谈判邮件</button>
+        <button class="btn" id="reopen">重新审查</button>`}
+      </div>
     </div>
 
     <div id="review-compare"></div>
 
     <div class="verdict">
       <div>
-        <span class="tag ${v.cls}">${v.label}</span>
-        <h1 style="margin-top:10px">${esc(rep.verdict?.headline || v.label)}</h1>
+        <span class="eyebrow-light">审查结论</span>
+        <h1 style="margin-top:8px">${esc(rep.verdict?.headline || v.label)}</h1>
         <p>${esc(rep.verdict?.reason || v.desc)}</p>
         <p class="muted" style="font-size:12px;margin-top:8px">${esc(rep.disclaimer || '本报告为条款初筛结果，不构成法律意见；签署前请由执业律师复核。')}</p>
       </div>

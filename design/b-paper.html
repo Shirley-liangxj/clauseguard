@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>方案 B · 纸感编辑台</title>
+<style>
+:root{
+  --paper:#faf8f4; --card:#fffdf9; --ink:#23201c; --ink-2:#5f5a52; --ink-3:#938d83;
+  --line:#e7e1d6; --line-2:#efeae0;
+  --red:#b33b2e; --amber:#a8792a; --green:#3f6b52;
+}
+*{box-sizing:border-box;margin:0}
+body{
+  font-family:"Songti SC","Noto Serif SC",Georgia,"Microsoft YaHei",serif;
+  background:var(--paper); color:var(--ink); min-height:100vh;
+  display:flex; flex-direction:column;
+  background-image:linear-gradient(0deg,rgba(0,0,0,.012),rgba(0,0,0,.012));
+}
+header{
+  display:flex; align-items:baseline; gap:18px; padding:22px 40px 18px; border-bottom:1px solid var(--line);
+}
+.brand{font-size:19px; letter-spacing:2px}
+.brand em{font-style:normal; color:var(--red)}
+.slogan{font-size:12px; color:var(--ink-3); letter-spacing:.5px}
+header .sp{flex:1}
+header a{font-size:12.5px; color:var(--ink-2); text-decoration:none; margin-left:20px}
+header a.on{color:var(--red); border-bottom:1px solid var(--red); padding-bottom:3px}
+.wrap{display:flex; flex:1}
+aside{width:190px; flex:none; border-right:1px solid var(--line-2); padding:26px 0}
+aside a{display:block; padding:10px 34px; font-size:13px; color:var(--ink-2); text-decoration:none}
+aside a.on{color:var(--ink); font-weight:600; box-shadow:inset 2px 0 0 var(--red)}
+aside .lab{font-size:10.5px; letter-spacing:2px; color:var(--ink-3); padding:18px 34px 8px}
+main{flex:1; padding:30px 44px 40px; min-width:0}
+h1{font-size:26px; font-weight:600; letter-spacing:1px}
+.lead{font-size:13px; color:var(--ink-2); margin-top:8px; line-height:1.9}
+.facts{display:flex; gap:44px; padding:26px 0 24px; border-bottom:1px solid var(--line)}
+.fact .n{font-size:30px; letter-spacing:1px}
+.fact .l{font-size:11.5px; color:var(--ink-3); margin-top:6px; letter-spacing:.5px}
+h2{font-size:13px; letter-spacing:2px; color:var(--ink-2); margin:30px 0 12px; font-weight:600}
+.tbl{width:100%; border-collapse:collapse; font-family:"PingFang SC","Microsoft YaHei",sans-serif}
+.tbl th{font-size:11px; color:var(--ink-3); font-weight:400; text-align:left; letter-spacing:1px; padding:0 10px 10px; border-bottom:1px solid var(--line)}
+.tbl td{font-size:13px; padding:15px 10px; border-bottom:1px solid var(--line-2); vertical-align:top}
+.tbl tr:hover td{background:#fdfbf6}
+.name{font-size:13.5px}
+.meta{font-size:11.5px; color:var(--ink-3); margin-top:4px}
+.st{font-size:12px; letter-spacing:.5px}
+.st.hi{color:var(--red)} .st.mid{color:var(--amber)} .st.ok{color:var(--green)}
+.num{font-variant-numeric:tabular-nums; text-align:right; font-size:14px}
+.num small{color:var(--ink-3); font-size:11px}
+.note{
+  margin-top:26px; padding:18px 20px; background:var(--card); border:1px solid var(--line);
+  font-size:12.5px; color:var(--ink-2); line-height:2; font-family:"PingFang SC","Microsoft YaHei",sans-serif;
+}
+.note b{color:var(--ink)}
+.note .q{color:var(--red)}
+footer{padding:16px 44px; border-top:1px solid var(--line); font-size:11px; color:var(--ink-3); display:flex}
+footer .sp{flex:1}
+</style></head><body>
+<header>
+  <div class="brand">Clause<em>Guard</em></div>
+  <div class="slogan">SaaS 协议分层条款审查 · 采购方视角</div>
+  <div class="sp"></div>
+  <a href="#" class="on">工作台</a><a href="#">新建审查</a><a href="#">规则库</a><a href="#">评测</a>
+</header>
+<div class="wrap">
+  <aside>
+    <div class="lab">合同</div>
+    <a href="#" class="on">全部 4 份</a><a href="#">待处理 2</a><a href="#">谈判中 1</a><a href="#">已签署 1</a>
+    <div class="lab">工具</div>
+    <a href="#">谈判邮件</a><a href="#">导出报告</a><a href="#">分享链接</a>
+  </aside>
+  <main>
+    <h1>工作台</h1>
+    <p class="lead">把一份供应商协议拆成四层看：商务、服务、数据、法律。<br>每条结论都能追到原文那一句，谈判时直接引用。</p>
+    <div class="facts">
+      <div class="fact"><div class="n">4</div><div class="l">在审合同</div></div>
+      <div class="fact"><div class="n">6</div><div class="l">待谈判条款</div></div>
+      <div class="fact"><div class="n">2</div><div class="l">已签回</div></div>
+      <div class="fact"><div class="n">73</div><div class="l">平均风险分 / 100</div></div>
+    </div>
+    <h2>最近审查</h2>
+    <table class="tbl">
+      <thead><tr><th>合同</th><th>结论</th><th>状态</th><th style="text-align:right">风险分</th></tr></thead>
+      <tbody>
+        <tr><td><div class="name">Zoom 客户协议</div><div class="meta">客户协议 / MSA · 27,340 字 · 2 小时前</div></td>
+            <td><span class="st hi">不建议按现文本签署</span></td><td><span class="st">待处理</span></td>
+            <td class="num">98 <small>/100</small></td></tr>
+        <tr><td><div class="name">Asana 用户条款</div><div class="meta">终端用户条款 · 25,655 字 · 昨天</div></td>
+            <td><span class="st mid">有保留，需补充文件</span></td><td><span class="st">谈判中</span></td>
+            <td class="num">62 <small>/100</small></td></tr>
+        <tr><td><div class="name">Microsoft 服务协议</div><div class="meta">MSA · 85,384 字 · 3 天前</div></td>
+            <td><span class="st ok">风险可控</span></td><td><span class="st">已签署</span></td>
+            <td class="num">41 <small>/100</small></td></tr>
+      </tbody>
+    </table>
+    <div class="note">
+      <b>最需要谈的一条</b>　<span class="q">自动续约（默认续订，需主动退订）</span><br>
+      原文：“除非你提前 60 天书面通知，否则本协议自动续期一年。”<br>
+      建议改为：<b>“续约需双方书面确认；续约前 60 天提醒。”</b>
+    </div>
+  </main>
+</div>
+<footer><span>本报告为条款初筛，不构成法律意见。样本 2 份合同 / 13 条人工标注。</span><span class="sp"></span><span>ClauseGuard · v1.1</span></footer>
+</body></html>

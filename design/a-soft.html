@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>方案 A · 气泡柔光</title>
+<style>
+:root{
+  --ink:#1d2433; --ink-2:#5a6478; --ink-3:#8b93a6;
+  --bg:#eef1f7;
+  --mint:#b8ecd9; --lilac:#dcd6f7; --peach:#ffe0cc;
+  --card:#ffffff; --line:#e6eaf2;
+  --hi:#e05a4f; --mid:#d99a2b; --lo:#3f9068;
+  --r:26px;
+}
+*{box-sizing:border-box;margin:0}
+body{
+  font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif; color:var(--ink);
+  background:
+    radial-gradient(900px 600px at 8% -5%, var(--mint) 0%, transparent 55%),
+    radial-gradient(800px 520px at 100% 0%, var(--lilac) 0%, transparent 50%),
+    radial-gradient(700px 500px at 60% 105%, var(--peach) 0%, transparent 55%),
+    var(--bg);
+  min-height:100vh; padding:22px; display:flex; gap:20px;
+}
+.side{
+  width:212px; flex:none; background:rgba(255,255,255,.72); backdrop-filter:blur(14px);
+  border:1px solid rgba(255,255,255,.9); border-radius:30px; padding:20px 14px;
+  box-shadow:0 18px 40px -22px rgba(44,56,84,.35); display:flex; flex-direction:column;
+}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 22px}
+.dot{width:30px;height:30px;border-radius:12px;background:linear-gradient(135deg,#7fdcc0,#a8b8f5);box-shadow:0 6px 14px -6px #8fb6e8}
+.brand b{font-size:15.5px;letter-spacing:.2px}
+.nav{display:flex;flex-direction:column;gap:6px}
+.nav a{
+  display:flex;align-items:center;gap:10px;padding:11px 13px;border-radius:16px;
+  color:var(--ink-2);text-decoration:none;font-size:13.5px;transition:.2s;
+}
+.nav a.on{background:#fff;color:var(--ink);box-shadow:0 10px 22px -16px rgba(44,56,84,.65)}
+.nav a:hover{background:rgba(255,255,255,.7)}
+.nav i{font-style:normal;font-size:15px;opacity:.75}
+.side .foot{margin-top:auto;display:flex;align-items:center;gap:10px;padding:12px;background:#fff;border-radius:20px;box-shadow:0 10px 24px -18px rgba(44,56,84,.6)}
+.ava{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#ffd7c2,#f6c3d8)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;gap:18px}
+.top{display:flex;align-items:center;gap:12px}
+h1{font-size:24px;font-weight:600;letter-spacing:.3px}
+.sub{color:var(--ink-3);font-size:12.5px;margin-top:4px}
+.sp{flex:1}
+.btn{border:0;border-radius:999px;padding:11px 20px;font-size:13.5px;cursor:pointer;font-family:inherit}
+.btn.p{background:var(--ink);color:#fff;box-shadow:0 14px 26px -16px rgba(29,36,51,.9)}
+.btn.g{background:rgba(255,255,255,.85);color:var(--ink);border:1px solid rgba(255,255,255,.9)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.kpi{background:rgba(255,255,255,.78);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.9);border-radius:var(--r);padding:18px 20px;box-shadow:0 18px 36px -26px rgba(44,56,84,.5)}
+.kpi .n{font-size:27px;font-weight:600;letter-spacing:.5px}
+.kpi .l{font-size:12px;color:var(--ink-3);margin-top:6px}
+.kpi .c{display:inline-block;margin-top:10px;font-size:11.5px;padding:3px 10px;border-radius:999px;background:#eaf7f0;color:var(--lo)}
+.panel{background:rgba(255,255,255,.82);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.92);border-radius:var(--r);box-shadow:0 22px 44px -30px rgba(44,56,84,.55);overflow:hidden}
+.ph{display:flex;align-items:center;gap:10px;padding:18px 22px}
+.ph h3{font-size:14px;font-weight:600}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;font-size:12.5px;color:var(--ink-2)}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.rows{padding:4px 12px 12px}
+.row{display:grid;grid-template-columns:2.2fr .9fr .8fr .7fr;gap:12px;align-items:center;padding:13px 12px;border-radius:18px}
+.row:hover{background:#f7f9fd}
+.row+.row{margin-top:2px}
+.t{font-size:13.5px;font-weight:500}
+.m{font-size:11.5px;color:var(--ink-3);margin-top:3px}
+.tag{display:inline-block;font-size:11.5px;padding:4px 11px;border-radius:999px}
+.hi{background:#fdecea;color:var(--hi)} .mid{background:#fdf4e3;color:var(--mid)}
+.ok{background:#eaf7f0;color:var(--lo)} .nu{background:#eef1f7;color:var(--ink-2)}
+.score{font-variant-numeric:tabular-nums;font-size:13px;color:var(--ink-2)}
+.legend{display:flex;gap:8px;padding:0 22px 20px}
+.bar{height:8px;border-radius:999px;background:#eef1f7;overflow:hidden;flex:1}
+.bar>b{display:block;height:100%;background:linear-gradient(90deg,#f0a8a2,#e05a4f)}
+.quote{margin:0 22px 22px;padding:16px 18px;border-radius:20px;background:linear-gradient(135deg,#f4f7ff,#fdf3f6);font-size:13px;color:var(--ink-2);line-height:1.75}
+</style></head><body>
+<aside class="side">
+  <div class="brand"><span class="dot"></span><b>ClauseGuard</b></div>
+  <nav class="nav">
+    <a class="on" href="#"><i>▦</i>工作台</a>
+    <a href="#"><i>＋</i>新建审查</a>
+    <a href="#"><i>▤</i>规则库</a>
+    <a href="#"><i>◎</i>评测</a>
+    <a href="#"><i>⚙</i>设置</a>
+  </nav>
+  <div class="foot"><span class="ava"></span><div><div style="font-size:12.5px">演示账号</div><div class="m" style="margin:0">示例科技有限公司</div></div></div>
+</aside>
+
+<main class="main">
+  <div class="top">
+    <div><h1>工作台</h1><div class="sub">4 份合同 · 6 条待谈判 · 最近更新 2 小时前</div></div>
+    <div class="sp"></div>
+    <button class="btn g">导入合同</button>
+    <button class="btn p">＋ 新建审查</button>
+  </div>
+
+  <section class="kpis">
+    <div class="kpi"><div class="n">4</div><div class="l">在审合同</div><span class="c">↑ 本月 +2</span></div>
+    <div class="kpi"><div class="n">6</div><div class="l">待谈判条款</div><span class="c">高 4 · 中 2</span></div>
+    <div class="kpi"><div class="n">2</div><div class="l">已签回</div><span class="c">平均 9 天</span></div>
+    <div class="kpi"><div class="n">73</div><div class="l">平均风险分</div><span class="c">↓ 比上季 −8</span></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h3>合同</h3><div class="sp"></div>
+      <span class="chip on">全部</span><span class="chip">待处理</span><span class="chip">谈判中</span><span class="chip">已签署</span>
+    </div>
+    <div class="rows">
+      <div class="row">
+        <div><div class="t">Zoom 客户协议</div><div class="m">Zoom · 客户协议 / MSA · 27,340 字</div></div>
+        <div><span class="tag hi">不建议签署</span></div>
+        <div><span class="tag nu">待处理</span></div>
+        <div class="score" style="text-align:right">98 <span style="color:#b6bdcb">/100</span></div>
+      </div>
+      <div class="row">
+        <div><div class="t">Asana 用户条款</div><div class="m">Asana · ToS · 25,655 字</div></div>
+        <div><span class="tag mid">有保留</span></div>
+        <div><span class="tag mid">谈判中</span></div>
+        <div class="score" style="text-align:right">62 <span style="color:#b6bdcb">/100</span></div>
+      </div>
+      <div class="row">
+        <div><div class="t">Microsoft 服务协议</div><div class="m">Microsoft · MSA · 85,384 字</div></div>
+        <div><span class="tag ok">风险可控</span></div>
+        <div><span class="tag ok">已签署</span></div>
+        <div class="score" style="text-align:right">41 <span style="color:#b6bdcb">/100</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h3>风险分布</h3><div class="sp"></div><span class="chip">近 30 天</span></div>
+    <div class="legend"><div class="bar"><b style="width:62%"></b></div></div>
+    <div class="legend" style="margin-top:-10px"><span class="m">高 62%</span><div class="sp"></div><span class="m">中 26%</span><div class="sp"></div><span class="m">低 12%</span></div>
+    <p class="quote">“本报告为条款初筛结果，不构成法律意见。” —— 每条结论都能追到原文：「<b>责任上限</b>：赔偿不超过已付费用 12 个月…」</p>
+  </section>
+</main>
+</body></html>

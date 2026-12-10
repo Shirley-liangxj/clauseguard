@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>方案 C · 仪表盘</title>
+<style>
+:root{
+  --bg:#f4f5f7; --card:#fff; --ink:#161a20; --ink-2:#596273; --ink-3:#8b94a3;
+  --line:#e3e6ec; --line-2:#eef0f4;
+  --hi:#d93b30; --mid:#c98a12; --lo:#2f7d5c; --acc:#2f5bd0;
+}
+*{box-sizing:border-box;margin:0}
+body{font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;display:flex}
+.rail{width:64px;flex:none;background:#12161d;display:flex;flex-direction:column;align-items:center;padding:16px 0;gap:6px}
+.rail .lg{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#3d6bff,#7aa2ff);margin-bottom:14px}
+.rail a{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;color:#8b94a3;text-decoration:none;font-size:15px}
+.rail a.on{background:#232a35;color:#fff}
+.rail .sp{flex:1}
+.side{width:196px;flex:none;background:var(--card);border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:2px}
+.side .h{font-size:12px;color:var(--ink-3);padding:10px 12px 6px;letter-spacing:.4px}
+.side a{padding:9px 12px;border-radius:8px;font-size:13px;color:var(--ink-2);text-decoration:none;display:flex;justify-content:space-between}
+.side a.on{background:#eef2fb;color:var(--acc);font-weight:500}
+.side a span{color:var(--ink-3);font-size:12px}
+main{flex:1;min-width:0;padding:18px 24px 28px;display:flex;flex-direction:column;gap:14px}
+.top{display:flex;align-items:center;gap:10px}
+.top h1{font-size:17px;font-weight:600}
+.top .m{font-size:12px;color:var(--ink-3)}
+.top .sp{flex:1}
+.btn{border-radius:8px;padding:8px 14px;font-size:12.5px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;font-family:inherit}
+.btn.p{background:var(--ink);border-color:var(--ink);color:#fff}
+.strip{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.cell{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.cell .l{font-size:11.5px;color:var(--ink-3)}
+.cell .n{font-size:24px;font-weight:600;margin-top:6px;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+.cell .d{font-size:11.5px;margin-top:6px;color:var(--lo)}
+.cell .d.w{color:var(--mid)}
+.grid{display:grid;grid-template-columns:1.55fr 1fr;gap:12px;align-items:start}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.bh{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line-2)}
+.bh h3{font-size:13px;font-weight:600}
+.bh .sp{flex:1}
+.seg{display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg b{font-size:11.5px;font-weight:400;padding:5px 10px;color:var(--ink-2)}
+.seg b.on{background:#eef2fb;color:var(--acc)}
+td,th{font-size:12.5px;padding:11px 16px;text-align:left}
+th{font-size:11px;color:var(--ink-3);font-weight:400;border-bottom:1px solid var(--line-2)}
+td{border-bottom:1px solid var(--line-2)}
+tr:last-child td{border-bottom:0}
+tbody tr:hover{background:#fafbfd}
+.t2{font-size:13px}
+.m2{font-size:11px;color:var(--ink-3);margin-top:3px}
+.pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid transparent}
+.pill.hi{color:var(--hi);background:#fdeeec} .pill.mid{color:var(--mid);background:#fdf6e7}
+.pill.ok{color:var(--lo);background:#ebf6f0} .pill.nu{color:var(--ink-2);background:#f1f3f7}
+.rt{text-align:right;font-variant-numeric:tabular-nums}
+.layers{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.ly{display:grid;grid-template-columns:70px 1fr 34px;gap:10px;align-items:center;font-size:12px;color:var(--ink-2)}
+.ly .t{height:8px;border-radius:4px;background:var(--line-2);overflow:hidden;display:flex}
+.ly .t i{display:block;height:100%}
+.ly .n{text-align:right;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.foot{padding:12px 16px;border-top:1px solid var(--line-2);font-size:11px;color:var(--ink-3);line-height:1.8}
+</style></head><body>
+<div class="rail">
+  <div class="lg"></div>
+  <a class="on" href="#">▦</a><a href="#">＋</a><a href="#">▤</a><a href="#">◎</a><a href="#">⇄</a>
+  <div class="sp"></div><a href="#">⚙</a>
+</div>
+<aside class="side">
+  <div class="h">合同</div>
+  <a class="on" href="#">全部 <span>4</span></a><a href="#">待处理 <span>2</span></a><a href="#">谈判中 <span>1</span></a><a href="#">已签署 <span>1</span></a>
+  <div class="h">最近</div>
+  <a href="#">Zoom 客户协议</a><a href="#">Asana 用户条款</a><a href="#">Microsoft 服务协议</a>
+</aside>
+<main>
+  <div class="top"><h1>工作台</h1><span class="m">示例科技有限公司 · 演示账号</span><div class="sp"></div>
+    <button class="btn">导入</button><button class="btn p">新建审查</button></div>
+  <div class="strip">
+    <div class="cell"><div class="l">在审合同</div><div class="n">4</div><div class="d">本月 +2</div></div>
+    <div class="cell"><div class="l">待谈判条款</div><div class="n">6</div><div class="d w">高 4 / 中 2 / 低 0</div></div>
+    <div class="cell"><div class="l">平均风险分</div><div class="n">73</div><div class="d">较上季 −8</div></div>
+    <div class="cell"><div class="l">平均处理时长</div><div class="n">9<span style="font-size:13px;color:var(--ink-3)"> 天</span></div><div class="d">签署到归档</div></div>
+  </div>
+  <div class="grid">
+    <div class="box">
+      <div class="bh"><h3>合同</h3><div class="sp"></div>
+        <div class="seg"><b class="on">全部</b><b>待处理</b><b>谈判中</b><b>已签署</b></div></div>
+      <table style="width:100%;border-collapse:collapse">
+        <thead><tr><th>合同</th><th>结论</th><th>状态</th><th class="rt">风险分</th></tr></thead>
+        <tbody>
+          <tr><td><div class="t2">Zoom 客户协议</div><div class="m2">客户协议 / MSA · 27,340 字</div></td>
+              <td><span class="pill hi">不建议签署</span></td><td><span class="pill nu">待处理</span></td><td class="rt">98</td></tr>
+          <tr><td><div class="t2">Asana 用户条款</div><div class="m2">ToS · 25,655 字</div></td>
+              <td><span class="pill mid">有保留</span></td><td><span class="pill mid">谈判中</span></td><td class="rt">62</td></tr>
+          <tr><td><div class="t2">Microsoft 服务协议</div><div class="m2">MSA · 85,384 字</div></td>
+              <td><span class="pill ok">风险可控</span></td><td><span class="pill ok">已签署</span></td><td class="rt">41</td></tr>
+        </tbody>
+      </table>
+      <div class="foot">点击任一合同进入分层报告：商务 / 服务 / 数据 / 法律，每条结论附原文与建议改法。</div>
+    </div>
+    <div class="box">
+      <div class="bh"><h3>分层风险</h3><div class="sp"></div><span class="pill nu">近 30 天</span></div>
+      <div class="layers">
+        <div class="ly"><span>L1 商务层</span><div class="t"><i style="width:52%;background:var(--hi)"></i><i style="width:28%;background:var(--mid)"></i></div><span class="n">3</span></div>
+        <div class="ly"><span>L2 服务层</span><div class="t"><i style="width:18%;background:var(--hi)"></i></div><span class="n">1</span></div>
+        <div class="ly"><span>L3 数据层</span><div class="t"><i style="width:6%;background:var(--lo)"></i></div><span class="n">0</span></div>
+        <div class="ly"><span>L4 法律层</span><div class="t"><i style="width:46%;background:var(--hi)"></i><i style="width:30%;background:var(--lo)"></i></div><span class="n">4</span></div>
+      </div>
+      <div class="bh" style="border-top:1px solid var(--line-2);border-bottom:0"><h3>评测</h3><div class="sp"></div><span class="pill nu">v1.1</span></div>
+      <div class="layers" style="padding-top:0">
+        <div class="ly"><span>规则档</span><div class="t"><i style="width:65%;background:#7f93c9"></i></div><span class="n">F1 .79</span></div>
+        <div class="ly"><span>加精修</span><div class="t"><i style="width:100%;background:var(--lo)"></i></div><span class="n">F1 1.00</span></div>
+      </div>
+      <div class="foot">样本 2 份合同 / 13 条人工标注；小样本，不代表泛化水平。</div>
+    </div>
+  </div>
+</main>
+</body></html>
