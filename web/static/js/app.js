@@ -5,7 +5,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s = '') => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-const state = { me: null, samples: [], reviews: [], stats: null, rules: null, eval: null };
+const state = { me: null, samples: [], reviews: [], stats: null, rules: null, eval: null,
+  prefs: { default_mode: 'fast', remind_days: 60 } };
 // 结论码与文案必须与 src/verdict.py 的 _VERDICT 一致（tests/test_label_consistency.py 会比对）。
 // 之前这里只有 sign/negotiate/reject/insufficient 四码，缺少 pass/caution，
 // 于是“风险较低”“风险可控”的合同在列表和报告页会显示成“—”。
@@ -92,7 +93,7 @@ async function renderDashboard() {
   $('#page-title').textContent = '工作台';
   await loadList();
   const s = state.stats || { reviews: 0, hits: 0, high: 0, avg_score: 0 };
-  const led = await api('api/ledger?horizon=90').catch(() => null);
+  const led = await api(`api/ledger?horizon=${state.prefs.remind_days}`).catch(() => null);
   const ls = (led && led.stats) || {};
   const rows = (led && led.rows) || [];
   // 「今天该做什么」：只放能从数据里算出来、且点一下就能处理的事，凑不满就明说没有
@@ -277,6 +278,7 @@ async function renderDashboard() {
 /* 竞品共识：审查前先确认「谁在审、审多深」。向导把配置显式化：
    01 选来源 → 02 确认立场与深度 → 03 运行。 */
 const wiz = { step: 1, payload: null, srcLabel: '', refine: true };
+// 默认档位来自「设置」里的审查偏好（refine=精修，fast=快速）
 
 const WIZ_STEPS = ['选择来源', '确认审查配置', '出报告'];
 
@@ -289,6 +291,7 @@ function wizBar() {
 async function renderNew() {
   $('#page-title').textContent = '新建审查';
   wiz.step = 1; wiz.payload = null; wiz.srcLabel = '';
+  wiz.refine = (state.prefs.default_mode || 'fast') === 'refine';
   renderNewStep1();
 }
 
@@ -956,29 +959,129 @@ async function renderEval() {
 async function renderSettings() {
   $('#page-title').textContent = '设置';
   const u = state.me;
+  const p = state.prefs;
+
   $('#view').innerHTML = `
-    <h1 class="view-h1" style="margin-bottom:16px">设置</h1>
-    <div class="panel"><div class="panel-h"><h3>账号</h3></div><div class="panel-b">
-      <div style="display:grid;grid-template-columns:120px 1fr;gap:10px;font-size:13.5px">
-        <div class="muted">名字</div><div>${esc(u.name)}</div>
-        <div class="muted">邮箱</div><div>${esc(u.email)}</div>
-        <div class="muted">公司</div><div>${esc(u.company || '—')}</div>
-        <div class="muted">角色</div><div>${esc(u.role || '—')}</div>
-      </div>
-    </div></div>
+    <h1 class="view-h1">设置</h1>
+    <p class="view-sub">这里改的东西会直接影响审查流程与台账提醒，不是摆设。</p>
 
-    <div class="panel"><div class="panel-h"><h3>审查引擎</h3></div><div class="panel-b" style="font-size:13.5px">
-      <div style="display:flex;gap:8px;align-items:center">
-        <span class="tag ${state.llm ? 'tag-low' : 'tag-neutral'}">${state.llm ? '模型已连接' : '仅关键词模式'}</span>
-        <span class="muted">${state.llm ? '精修可用，模型：' + esc(state.model) : '未配置模型 Key，精修会退化为关键词模式'}</span>
+    <div class="set-grid">
+      <div class="panel">
+        <div class="panel-h"><h3>账号</h3><div class="sp"></div>
+          <span class="muted" style="font-size:12px">${esc(u.email)}</span></div>
+        <div class="panel-b">
+          <label class="fld"><span>名字</span><input id="st-name" value="${esc(u.name || '')}"></label>
+          <label class="fld"><span>公司</span><input id="st-comp" value="${esc(u.company || '')}" placeholder="例：示例科技有限公司"></label>
+          <label class="fld"><span>角色</span><input id="st-role" value="${esc(u.role || '')}" placeholder="例：采购负责人 / 行政 / 财务"></label>
+          <div class="fld-row"><button class="btn btn-primary" id="st-save">保存资料</button>
+            <span class="muted" id="st-msg" style="font-size:12.5px"></span></div>
+          <p class="muted" style="font-size:12px;margin:8px 0 0">角色会写进报告页脚，面试演示时对方能一眼看出“谁在用这个产品”。</p>
+        </div>
       </div>
-      <p class="muted" style="font-size:12.5px;margin:10px 0 0">模型只做三件事：保留/删除候选、给理由、在原文里定位证据。所有判断都能回到规则库。</p>
-    </div></div>
 
-    <div class="panel"><div class="panel-h"><h3>数据</h3></div><div class="panel-b">
-      <button class="btn" id="logout2">退出登录</button>
-    </div></div>`;
+      <div class="panel">
+        <div class="panel-h"><h3>审查偏好</h3></div>
+        <div class="panel-b">
+          <div class="fld"><span>默认档位</span>
+            <div class="seg" id="st-mode">
+              <button data-mode="fast" class="${p.default_mode === 'fast' ? 'on' : ''}">快速（纯规则，约 0.1s）</button>
+              <button data-mode="refine" class="${p.default_mode === 'refine' ? 'on' : ''}">精修（调模型，约 20s）</button>
+            </div>
+          </div>
+          <label class="fld"><span>到期提醒提前</span>
+            <select id="st-days">
+              ${[30, 60, 90].map(d => `<option value="${d}" ${p.remind_days === d ? 'selected' : ''}>${d} 天</option>`).join('')}
+            </select>
+          </label>
+          <div class="fld-row"><button class="btn btn-primary" id="st-save2">保存偏好</button>
+            <span class="muted" id="st-msg2" style="font-size:12.5px"></span></div>
+          <p class="muted" style="font-size:12px;margin:8px 0 0">换档位只改“下次新建审查”的默认值；已生成的报告不会被改动。提醒天数会同时作用于工作台和台账的临期列表。</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-h"><h3>审查引擎</h3><div class="sp"></div>
+          <span class="tag ${state.llm ? 'tag-low' : 'tag-neutral'}">${state.llm ? '模型已连接' : '仅关键词模式'}</span></div>
+        <div class="panel-b" style="font-size:13.5px">
+          <div class="kv"><span>模型</span><b>${esc(state.model || '未配置')}</b></div>
+          <div class="kv"><span>规则</span><b>18 条 / 4 层</b></div>
+          <div class="kv"><span>模型能力边界</span><b>只做保留/删除、给理由、定位原文</b></div>
+          <p class="muted" style="font-size:12px;margin:10px 0 0">没有模型时产品仍可用：关键词规则 + 人工复核是保底路径，不会因为 Key 失效就出不了报告。</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-h"><h3>数据</h3><div class="sp"></div>
+          <span class="muted" style="font-size:12px">共 ${(state.stats && state.stats.reviews) || 0} 份审查记录</span></div>
+        <div class="panel-b">
+          <div class="fld-row" style="margin-bottom:12px">
+            <a class="btn" href="api/export?format=csv" download>导出 CSV</a>
+            <a class="btn" href="api/export?format=json" download>导出 JSON</a>
+          </div>
+          <p class="muted" style="font-size:12px;margin:0 0 14px">CSV 带 UTF-8 BOM，Excel 直接打开不乱码；导出的是一份合同一行，含结论、风险分、命中数、已采纳/已忽略。</p>
+          <div class="danger">
+            <b>清空全部审查记录</b>
+            <p class="muted" style="font-size:12px;margin:4px 0 8px">会删除合同、条款、分享链接；不可恢复。输入 <span class="mono">DELETE</span> 后按钮才可点。</p>
+            <div class="fld-row">
+              <input id="st-confirm" placeholder="输入 DELETE" style="width:150px">
+              <button class="btn btn-danger" id="st-purge" disabled>清空</button>
+              <span class="muted" id="st-msg3" style="font-size:12.5px"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-h"><h3>会话</h3></div>
+        <div class="panel-b">
+          <button class="btn" id="logout2">退出登录</button>
+        </div>
+      </div>
+    </div>`;
+
   $('#logout2').onclick = logout;
+
+  $('#st-save').onclick = async () => {
+    const msg = $('#st-msg');
+    msg.textContent = '保存中…';
+    try {
+      const r = await api('api/me', { method: 'PATCH', body: JSON.stringify({
+        name: $('#st-name').value, company: $('#st-comp').value, role: $('#st-role').value }) });
+      state.me = r.user;
+      $('#uname').textContent = r.user.name;
+      $('#ucomp').textContent = r.user.company || r.user.email;
+      $('#avatar').textContent = (r.user.name || '?').slice(0, 1);
+      msg.textContent = '已保存';
+    } catch (e) { msg.textContent = e.message; }
+  };
+
+  let mode = p.default_mode;
+  $$('#st-mode button').forEach(b => b.onclick = () => {
+    mode = b.dataset.mode;
+    $$('#st-mode button').forEach(x => x.classList.toggle('on', x === b));
+  });
+  $('#st-save2').onclick = async () => {
+    const msg = $('#st-msg2');
+    msg.textContent = '保存中…';
+    try {
+      state.prefs = await api('api/prefs', { method: 'PUT', body: JSON.stringify({
+        default_mode: mode, remind_days: Number($('#st-days').value) }) });
+      msg.textContent = '已保存，下次新建审查生效';
+    } catch (e) { msg.textContent = e.message; }
+  };
+
+  const cf = $('#st-confirm'), btn = $('#st-purge');
+  cf.addEventListener('input', () => { btn.disabled = cf.value.trim() !== 'DELETE'; });
+  btn.onclick = async () => {
+    const msg = $('#st-msg3');
+    btn.disabled = true; msg.textContent = '删除中…';
+    try {
+      const r = await api('api/data/purge', { method: 'POST' });
+      msg.textContent = `已删除 ${r.deleted} 份记录`;
+      state.reviews = []; state.stats = { reviews: 0, hits: 0, high: 0, avg_score: 0 };
+      cf.value = '';
+    } catch (e) { msg.textContent = e.message; btn.disabled = false; }
+  };
 }
 
 /* ------------------------------------------------ 启动 */
@@ -1004,6 +1107,7 @@ async function boot() {
     const me = await api('api/me');
     state.me = me.user; state.llm = me.llm; state.model = me.model;
     state.samples = (await api('api/samples')).samples;
+    state.prefs = await api('api/prefs').catch(() => state.prefs);
     $('#avatar').textContent = (state.me.name || '?').slice(0, 1);
     $('#uname').textContent = state.me.name;
     $('#ucomp').textContent = state.me.company || state.me.email;
@@ -1024,7 +1128,7 @@ const ledgerFilter = { v: 'all' };
 
 async function renderLedger() {
   $('#page-title').textContent = '合同台账';
-  const led = await api('api/ledger?horizon=90');
+  const led = await api(`api/ledger?horizon=${state.prefs.remind_days}`);
   const s = led.stats || {};
   const rows = led.rows || [];
   const horizon = led.horizon || 90;

@@ -34,7 +34,7 @@ from src.taxonomy import (                                   # noqa: E402
     LAYERS, SUBCLASSES, doc_type_zh, layer_name, subclass_name,
 )
 
-from src.verdict import MUST_TALK, summarize                  # noqa: E402
+from src.verdict import MUST_TALK, _VERDICT as VERDICT_LABELS, summarize  # noqa: E402
 
 RAW_DIR = ROOT / "data" / "contracts" / "raw"
 REPORT_DIR = ROOT / "data" / "reports"
@@ -296,6 +296,89 @@ def api_me(request: Request):
             "llm": llm_available(),
             "model": _load_config()["model"] if llm_available() else None,
             "stats": store.stats(u["id"])}
+
+
+class ProfileIn(BaseModel):
+    name: str | None = None
+    company: str | None = None
+    role: str | None = None
+
+
+class PrefsIn(BaseModel):
+    default_mode: str = "fast"
+    remind_days: int = 60
+
+
+@app.patch("/api/me")
+def api_update_me(body: ProfileIn, request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "未登录")
+    if body.name is not None and not body.name.strip():
+        raise HTTPException(400, "名字不能为空")
+    upd = store.update_user(u["id"], body.name, body.company, body.role)
+    return {"user": {"id": upd["id"], "email": upd["email"], "name": upd["name"],
+                     "company": upd["company"], "role": upd["role"]}}
+
+
+@app.get("/api/prefs")
+def api_get_prefs(request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "未登录")
+    return store.get_prefs(u["id"])
+
+
+@app.put("/api/prefs")
+def api_set_prefs(body: PrefsIn, request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "未登录")
+    mode = body.default_mode if body.default_mode in ("fast", "refine") else "fast"
+    days = max(7, min(int(body.remind_days), 365))
+    return store.set_prefs(u["id"], mode, days)
+
+
+@app.get("/api/export")
+def api_export(request: Request, format: str = "csv"):
+    """导出全部审查记录。CSV 给 Excel 继续加工，JSON 给别的系统对接。"""
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "未登录")
+    rows = store.export_rows(u["id"])
+    stamp = time.strftime("%Y%m%d")
+    if format == "json":
+        body = json.dumps(rows, ensure_ascii=False, indent=2, default=str)
+        return Response(body, media_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="clarity-{stamp}.json"'})
+    import csv as _csv
+    import io as _io
+    buf = _io.StringIO()
+    cols = ["id", "name", "doc_type", "verdict", "risk_score", "status", "due_date",
+            "amount", "created_at", "hits", "high_hits", "accepted", "dismissed"]
+    head = ["编号", "合同名", "文档类型", "结论", "风险分", "合同状态", "到期日", "金额",
+            "审查时间", "命中数", "高风险数", "已采纳", "已忽略"]
+    w = _csv.writer(buf)
+    w.writerow(head)
+    for r in rows:
+        ts = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["created_at"])) if r["created_at"] else ""
+        w.writerow([r["id"], r["name"], doc_type_zh(r["doc_type"]),
+                    VERDICT_LABELS.get(r["verdict"], {}).get("label", r["verdict"]),
+                    r["risk_score"], r["status"], r["due_date"], r["amount"], ts,
+                    r["hits"], r["high_hits"], r["accepted"], r["dismissed"]])
+    # 带 BOM，Excel 直接打开不乱码
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="clarity-{stamp}.csv"'})
+
+
+@app.post("/api/data/purge")
+def api_purge(request: Request):
+    """危险操作：清空当前用户的全部审查记录。前端要求输入确认词。"""
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "未登录")
+    n = store.purge_user_reviews(u["id"])
+    return {"deleted": n}
 
 
 # ---------------------------------------------------------------- 审查

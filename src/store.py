@@ -90,6 +90,13 @@ CREATE TABLE IF NOT EXISTS share_tokens (
     created_at  REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS user_prefs (
+    user_id       TEXT PRIMARY KEY,
+    default_mode  TEXT DEFAULT 'fast',   -- fast | refine
+    remind_days   INTEGER DEFAULT 60,    -- 到期提醒提前天数
+    updated_at    REAL
+);
+
 CREATE INDEX IF NOT EXISTS idx_reviews_user ON reviews(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_items_review ON review_items(review_id);
 """
@@ -439,6 +446,89 @@ def get_review_by_token(token: str) -> dict | None:
         if not row:
             return None
         return _hydrate_review(conn, row)
+
+
+def update_user(uid: str, name: str | None = None, company: str | None = None,
+                role: str | None = None) -> dict | None:
+    """只允许改这三样；邮箱/密码走单独流程。空字符串按“清空”处理。"""
+    fields, vals = [], []
+    for col, val in (("name", name), ("company", company), ("role", role)):
+        if val is not None:
+            fields.append(f"{col} = ?")
+            vals.append(val.strip())
+    if not fields:
+        return get_user(uid)
+    vals.append(uid)
+    with connect() as conn:
+        conn.execute(f"UPDATE users SET {', '.join(fields)} WHERE id = ?", vals)
+    return get_user(uid)
+
+
+PREFS_DEFAULT = {"default_mode": "fast", "remind_days": 60}
+
+
+def get_prefs(user_id: str) -> dict:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM user_prefs WHERE user_id = ?", (user_id,)).fetchone()
+    out = dict(PREFS_DEFAULT)
+    if row:
+        out["default_mode"] = row["default_mode"] or out["default_mode"]
+        out["remind_days"] = int(row["remind_days"] or out["remind_days"])
+    return out
+
+
+def set_prefs(user_id: str, default_mode: str, remind_days: int) -> dict:
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO user_prefs (user_id, default_mode, remind_days, updated_at) VALUES (?,?,?,?) "
+            "ON CONFLICT(user_id) DO UPDATE SET default_mode=excluded.default_mode, "
+            "remind_days=excluded.remind_days, updated_at=excluded.updated_at",
+            (user_id, default_mode, int(remind_days), time.time()),
+        )
+    return get_prefs(user_id)
+
+
+def export_rows(user_id: str) -> list[dict]:
+    """按合同汇总导出用：一条合同一行，字段足够在 Excel 里继续加工。"""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM reviews WHERE user_id = ? ORDER BY created_at DESC", (user_id,)
+        ).fetchall()
+        out = []
+        for r in rows:
+            items = conn.execute(
+                "SELECT rule_id, layer, severity, status FROM review_items WHERE review_id = ?",
+                (r["id"],),
+            ).fetchall()
+            high = sum(1 for i in items if i["severity"] == "high")
+            out.append({
+                "id": r["id"],
+                "name": r["title"],
+                "doc_type": r["doc_type"],
+                "verdict": r["verdict"],
+                "risk_score": r["risk_score"],
+                "status": r["status"] if "status" in r.keys() else "",
+                "due_date": r["due_date"] if "due_date" in r.keys() else "",
+                "amount": r["amount"] if "amount" in r.keys() else "",
+                "created_at": r["created_at"],
+                "hits": len(items),
+                "high_hits": high,
+                "accepted": sum(1 for i in items if i["status"] == "accepted"),
+                "dismissed": sum(1 for i in items if i["status"] == "dismissed"),
+            })
+    return out
+
+
+def purge_user_reviews(user_id: str) -> int:
+    """删掉该用户的全部审查记录（含条款、分享令牌）。返回删除的合同数。"""
+    with connect() as conn:
+        ids = [r["id"] for r in conn.execute(
+            "SELECT id FROM reviews WHERE user_id = ?", (user_id,)).fetchall()]
+        for rid in ids:
+            conn.execute("DELETE FROM review_items WHERE review_id = ?", (rid,))
+            conn.execute("DELETE FROM share_tokens WHERE review_id = ?", (rid,))
+            conn.execute("DELETE FROM reviews WHERE id = ? AND user_id = ?", (rid, user_id))
+    return len(ids)
 
 
 def delete_review(rid: str, user_id: str) -> bool:
