@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ClauseGuard · 流程现状与目标（v0.1 假设版）</title>
+<style>
+  :root{--ink:#1a1d21;--sub:#6b7280;--line:#d7dbe0;--bad:#b42318;--good:#0a7a5a;--warn:#b54708;--bg:#fbfbf9}
+  *{box-sizing:border-box}
+  body{margin:0;padding:32px 40px 64px;font:14px/1.55 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg)}
+  h1{font-size:22px;margin:0 0 4px}
+  .sub{color:var(--sub);font-size:12.5px;margin-bottom:24px}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--sub);margin:0 0 28px}
+  .legend b{color:var(--ink)}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
+  section{margin-bottom:36px}
+  h2{font-size:15px;margin:0 0 14px;display:flex;align-items:center;gap:8px}
+  h2 .tag{font-size:11px;font-weight:400;color:var(--sub);border:1px solid var(--line);border-radius:10px;padding:1px 8px}
+  .flow{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+  .node{border:1px solid var(--line);background:#fff;border-radius:8px;padding:10px 11px;min-height:74px;position:relative}
+  .node .n{font-size:11px;color:var(--sub)}
+  .node .t{font-weight:600;font-size:13px;margin:2px 0 4px}
+  .node .d{font-size:11.5px;color:var(--sub);line-height:1.45}
+  .node.broken{border-color:var(--bad);background:#fff6f5}
+  .node.broken .t{color:var(--bad)}
+  .node.missing{border-style:dashed;border-color:var(--warn);background:#fffaf3}
+  .node.missing .t{color:var(--warn)}
+  .node.ours{border-color:#cfd8dc}
+  .arrow{grid-column:span 6;height:14px;display:flex;align-items:center;justify-content:center;color:var(--line)}
+  .why{margin-top:10px;font-size:12px;color:var(--sub)}
+  .why b{color:var(--ink)}
+  table{border-collapse:collapse;width:100%;font-size:12.5px;background:#fff}
+  th,td{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}
+  th{background:#f4f5f3;font-weight:600}
+  .k{color:var(--bad);font-weight:600}
+  .g{color:var(--good);font-weight:600}
+  footer{margin-top:36px;font-size:11.5px;color:var(--sub);border-top:1px solid var(--line);padding-top:12px}
+  @media print{body{background:#fff;padding:12px}section{break-inside:avoid}}
+</style>
+</head>
+<body>
+
+<h1>ClauseGuard · 流程现状与目标</h1>
+<div class="sub">v0.1 假设版 · 2026-12-10 · <b>本图是基于公开证据与产品设计的假设，不是访谈结论</b>；待访谈后校正并改版本号</div>
+
+<div class="legend">
+  <span><i class="dot" style="background:#b42318"></i><b>红</b> 现状断点（钱/责任漏在这里）</span>
+  <span><i class="dot" style="background:#b54708"></i><b>橙虚线</b> 我们还没实现</span>
+  <span><i class="dot" style="background:#0a7a5a"></i><b>绿</b> 已有可运行实现</span>
+</div>
+
+<section>
+  <h2>一、现状：不用 AI 时，一份 SaaS 合同怎么走 <span class="tag">假设，待访谈校正</span></h2>
+  <div class="flow">
+    <div class="node"><div class="n">① 触发</div><div class="t">要买/要续</div><div class="d">业务提需求，供应商发来 Word/PDF</div></div>
+    <div class="node broken"><div class="n">② 谁看</div><div class="t">没有专职法务</div><div class="d">采购或行政兼着看，遇到大额才找外部律师</div></div>
+    <div class="node broken"><div class="n">③ 怎么读</div><div class="t">挑着读</div><div class="d">看价格、期限、服务范围；责任/数据条款常跳过</div></div>
+    <div class="node broken"><div class="n">④ 怎么改</div><div class="t">口头谈</div><div class="d">微信/电话说"这条改一下"，来回几轮没记录</div></div>
+    <div class="node broken"><div class="n">⑤ 归档</div><div class="t">签名版进共享盘</div><div class="d">文件名各异，下次找不到上一版</div></div>
+    <div class="node broken"><div class="n">⑥ 到期</div><div class="t">没人管</div><div class="d">自动续费扣了才发现；涨价无据可查</div></div>
+  </div>
+  <div class="why"><b>现状的成本在哪：</b>不是"审一份合同花 3 小时"，而是 ②③ 漏看导致的责任上限、数据条款，和 ⑥ 的自动续费/涨价。前者是低频高损，后者是确定性的钱。</div>
+</section>
+
+<section>
+  <h2>二、目标：ClauseGuard 介入的 12 环 <span class="tag">绿=已实现　橙=未实现</span></h2>
+  <div class="flow">
+    <div class="node ours"><div class="n">① 触发</div><div class="t">签前 / 续约前</div><div class="d">有合同文件即可开始，无需配置</div></div>
+    <div class="node ours"><div class="n">② 上传解析</div><div class="t">拖入 .docx/.pdf</div><div class="d">文本归一化、扫描件拒绝并给建议</div></div>
+    <div class="node ours"><div class="n">③ 文档闸门</div><div class="t">先判是不是协议</div><div class="d">非协议 → insufficient，不出假结论</div></div>
+    <div class="node ours"><div class="n">④ 规则扫描</div><div class="t">18 条 / 四层</div><div class="d">宽召回，每条带原文位置</div></div>
+    <div class="node ours"><div class="n">⑤ 模型复核</div><div class="t">只删不增</div><div class="d">模型只能否掉误报，不能新增结论</div></div>
+    <div class="node ours"><div class="n">⑥ 五档结论</div><div class="t">reject→pass</div><div class="d">缺关键条款一律 insufficient</div></div>
+    <div class="node ours"><div class="n">⑦ 谈判清单</div><div class="t">按风险排序</div><div class="d">原文 + 为什么 + 建议</div></div>
+    <div class="node ours"><div class="n">⑧ 人工处置</div><div class="t">接受/谈判/存疑/误报</div><div class="d">四态落库，可追溯</div></div>
+    <div class="node ours"><div class="n">⑨ 版本对比</div><div class="t">两稿差异</div><div class="d">标出"风险变了"的条款</div></div>
+    <div class="node missing"><div class="n">⑩ 到期提醒</div><div class="t">续约前开工单</div><div class="d">台账里记到期日，提前 N 天提醒</div></div>
+    <div class="node ours"><div class="n">⑪ 输出</div><div class="t">Word + 审批摘要</div><div class="d">给供应商的回函、给领导的摘要</div></div>
+    <div class="node missing"><div class="n">⑫ 合同台账</div><div class="t">全部合同一处看</div><div class="d">供应商/金额/到期/风险/负责人</div></div>
+  </div>
+  <div class="why"><b>为什么这样切：</b>④–⑨ 是"审"，⑩⑫ 是"管"。只做审，用户一年用几次；加上 ⑩⑫，"续约/变更"这类每年必发生的事才留得住人——这是把低频工具接进高频流程的唯一办法。</div>
+</section>
+
+<section>
+  <h2>三、每一步的证据状态</h2>
+  <table>
+    <tr><th>环节</th><th>当前证据</th><th>等级</th><th>缺什么</th></tr>
+    <tr><td>①②③ 上传/解析/闸门</td><td>代码 + 单测（扫描件、空文本、非协议均有测试）</td><td class="g">可复现</td><td>真实用户上传的文件分布</td></tr>
+    <tr><td>④⑤⑥⑦ 规则/复核/结论/清单</td><td>13 条标注、P/R/F1 有报告</td><td class="g">可复现（小样本）</td><td>人工通读基线、更多合同</td></tr>
+    <tr><td>⑧⑨ 处置/对比</td><td>API + UI + e2e 测试</td><td class="g">可复现</td><td>真实用户会不会点</td></tr>
+    <tr><td>⑩⑫ 提醒/台账</td><td>只有设计</td><td class="k">未实现</td><td>全部代码</td></tr>
+    <tr><td>整条链路的价值</td><td>公开证据（HN/公众号/消委会/竞品动作）</td><td class="k">未验证</td><td>3 次访谈 + 1 次掐表 + 3 次报价试探</td></tr>
+  </table>
+</section>
+
+<footer>
+  图例口径：绿=仓库里有代码与测试可跑；橙虚线=只有设计稿；红=现状中的断点（假设）。<br>
+  本文件不引用任何未复现数字。访谈完成后请改版本号并标注"经 N 次访谈校正"。
+</footer>
+
+</body>
+</html>
