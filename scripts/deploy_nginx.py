@@ -21,6 +21,9 @@ location /clauseguard/ {
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Prefix /clauseguard;
+    # 上游（uvicorn）不知道自己在 /clauseguard 下：它发的 307 Location 是 /app，
+    # 浏览器拼上域名就成了 /app，直接 404。把落单的根路径重写回前缀。
+    proxy_redirect ~^https?://[^/]+/(.*)$ /clauseguard/$1;
     # LLM 精修一份合同约 20 秒，默认 60s 够用，放宽到 180s 防止长文档超时
     proxy_read_timeout 180s;
     proxy_connect_timeout 5s;
