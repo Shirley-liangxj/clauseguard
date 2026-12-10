@@ -129,6 +129,49 @@ async function renderDashboard() {
         ${ls.amount_total ? `<div class="muted" style="font-size:12px;margin-top:10px">本年已录合同金额合计 ¥${ls.amount_total.toLocaleString('zh-CN')}（${ls.contracts} 份，其中 ${ls.no_due || 0} 份无到期日）</div>` : ''}
       </div></div>`;
   const all = state.reviews;
+
+  // 两个能纯前端算出来的图：结论分布（环形）+ 近 7 天审查量（柱）。
+  // 数据全部来自 api/reviews 的返回，不造数；没有记录时显示空态而不是 0 值图。
+  const VORDER = ['reject', 'negotiate', 'caution', 'pass', 'insufficient'];
+  const VCOLOR = { reject: 'var(--high)', negotiate: 'var(--mid)', caution: 'var(--low)', pass: '#A9B4C9', insufficient: '#D5DBE6' };
+  const vc = {}; all.forEach(r => { const k = r.verdict || 'insufficient'; vc[k] = (vc[k] || 0) + 1; });
+  const vTotal = all.length || 1;
+  let acc = 0;
+  const stops = VORDER.filter(k => vc[k]).map(k => {
+    const p = vc[k] / vTotal * 100, s = `${VCOLOR[k]} ${acc}% ${acc + p}%`; acc += p; return s;
+  }).join(',');
+  const donutBg = stops ? `conic-gradient(${stops})` : 'conic-gradient(#E6EAF2 0 100%)';
+  const legend = VORDER.filter(k => vc[k]).map(k =>
+    `<div class="lg-row"><span class="lg-dot" style="background:${VCOLOR[k]}"></span>
+      <span class="lg-name">${esc((VERDICT[k] || {}).label || k)}</span>
+      <span class="lg-num">${vc[k]}</span></div>`).join('');
+  const days = [...Array(7)].map((_, i) => {
+    const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (6 - i));
+    const end = d.getTime() / 1000 + 86400;
+    return { d, n: all.filter(r => r.created_at >= d.getTime() / 1000 && r.created_at < end).length };
+  });
+  const dMax = Math.max(1, ...days.map(x => x.n));
+  const bars = days.map(x => `<div class="bar-col" title="${x.d.getMonth() + 1}/${x.d.getDate()} · ${x.n} 份">
+      <div class="bar" style="height:${Math.max(4, x.n / dMax * 100)}%;${x.n ? '' : 'opacity:.25'}"></div>
+      <div class="bar-x">${x.d.getMonth() + 1}/${x.d.getDate()}</div></div>`).join('');
+  const insightPanel = `<div class="insight-grid">
+      <div class="panel">
+        <div class="panel-h"><h3>结论分布</h3><div class="sp"></div>
+          <span class="muted" style="font-size:12.5px">共 ${all.length} 份</span></div>
+        <div class="panel-b" style="display:flex;align-items:center;gap:26px">
+          ${all.length ? `<div class="donut" style="${donutBg}"><div class="donut-hole">
+              <b>${all.length}</b><span>份报告</span></div></div>
+            <div class="legend">${legend}</div>`
+            : `<div class="empty" style="padding:24px 0;flex:1">还没有报告，<a href="#/new" style="color:var(--accent)">先审一份 →</a></div>`}
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h3>近 7 天审查量</h3><div class="sp"></div>
+          <span class="muted" style="font-size:12.5px">今天 ${days[6].n} 份</span></div>
+        <div class="panel-b"><div class="bars">${bars}</div></div>
+      </div>
+    </div>`;
+
   const verdictOpts = [['', '全部结论'], ...Object.entries(VERDICT).map(([k, v]) => [k, v.label])]
     .map(([k, label]) => `<option value="${k}"${dash.verdict === k ? ' selected' : ''}>${esc(label)}</option>`).join('');
 
@@ -148,6 +191,8 @@ async function renderDashboard() {
       <div class="stat"><div class="k">高风险条款</div><div class="v" style="color:var(--high)">${s.high}</div><div class="d">需要优先谈判</div></div>
       <div class="stat"><div class="k">平均风险分</div><div class="v">${s.avg_score}</div><div class="d">满分 100</div></div>
     </div>
+
+    ${insightPanel}
 
     ${todoPanel}
 
