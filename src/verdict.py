@@ -50,12 +50,25 @@ _VERDICT = {
 }
 
 
+def _verdict_by_counts(counts: dict) -> dict:
+    """只按风险条数给结论，不关心文档类型。"""
+    if counts["high"] >= 3:
+        return _VERDICT["reject"]
+    if counts["high"] >= 1:
+        return _VERDICT["negotiate"]
+    if counts["medium"] >= 2:
+        return _VERDICT["caution"]
+    return _VERDICT["pass"]
+
+
 def summarize(findings: list[dict], doc_type: str | None = None) -> dict:
     """产出 L1 层需要的全部结论数据。
 
-    doc_type 不是采购主协议时（ToS/DPA/SLA/Order Form/未识别），
-    结论必须变成「信息不足」——拿着终端用户条款谈「能不能签」是产品级错误：
-    真正该提醒用户的是「你上传错文件了」，而不是给一个假的签署建议。
+    分三类处理（2026-12-10 修订，对应线上 P-02）：
+    - 明确 `user-tos`：产品主动放弃的场景，结论仍为「信息不足」；
+    - 其它已知非主协议（DPA/SLA/Order Form）：信息不足；
+    - `unknown`（粘了片段、没有抬头）：**照常按条数给结论**，但不允许出现「可签」
+      （pass 上调为 caution），并在报告顶部带黄条提示——不能因为猜不出类型就把结果吞掉。
 
     传入 classify() 的返回值（DocType）也可以，这里会取出它的 .type；
     传其它类型直接报错——若写成「非 str 一律当作非主协议」，误传 DocType
@@ -72,16 +85,22 @@ def summarize(findings: list[dict], doc_type: str | None = None) -> dict:
 
     risk_score = min(100, sum(_WEIGHT[s] * n for s, n in counts.items()))
 
-    if doc_type is not None and doc_type != "customer-agreement":
+    if doc_type == "user-tos":
+        # 明确识别为终端用户条款：产品主动放弃的场景，继续给"信息不足"
         v = _VERDICT["insufficient"]
-    elif counts["high"] >= 3:
-        v = _VERDICT["reject"]
-    elif counts["high"] >= 1:
-        v = _VERDICT["negotiate"]
-    elif counts["medium"] >= 2:
-        v = _VERDICT["caution"]
+    elif doc_type is not None and doc_type not in ("customer-agreement", "unknown"):
+        # 已知的其它非主协议（DPA/SLA/Order Form 等）：仍然"信息不足"
+        v = _VERDICT["insufficient"]
+    elif doc_type == "unknown" and findings:
+        # 类型未识别（多半是粘了片段、没有抬头）：不能因为猜不出类型就把结果吞掉。
+        # 按已发现的条款给结论，但绝不出现"可签"，并且必须带黄条提示。
+        v = _verdict_by_counts(counts)
+        if v["code"] == "pass":
+            v = _VERDICT["caution"]
+    elif doc_type == "unknown":
+        v = _VERDICT["insufficient"]
     else:
-        v = _VERDICT["pass"]
+        v = _verdict_by_counts(counts)
 
     ordered = sorted(findings, key=lambda f: (SEVERITY_ORDER[f["severity"]], f["rule_id"]))
     return {

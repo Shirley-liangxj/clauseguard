@@ -285,3 +285,50 @@ class ReportPageDisclaimerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+FRAGMENT = (
+    "1. Term. Initial term twelve months, automatically renews unless written notice is given thirty days prior. "
+    "2. Fees. Customer shall pay invoices within fifteen days; Supplier may increase fees upon thirty days notice. "
+    "3. Data. Supplier may use Customer Data to train machine learning models. "
+    "4. Liability. Supplier liability is capped at fees paid in the preceding three months. "
+    "5. Termination. Supplier may terminate immediately upon any breach. "
+)
+
+
+class PasteFragmentTest(unittest.TestCase):
+    """P-02（2026-12-10 线上实测）：用户粘一段条款、没有合同抬头。
+
+    以前 doc_type=unknown 一律 insufficient，把已经找到的高风险整条吞掉；
+    现在要求：照常出结论，并且必须带"未识别类型"的警告；ToS 仍然拒绝。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        r = client.post("/api/auth/login", json={
+            "email": "pm@example.com", "password": "Passw0rd!123",
+        })
+        assert r.status_code == 200, r.text
+
+    def test_fragment_gets_verdict_and_warning(self):
+        r = client.post("/api/reviews", json={"text": FRAGMENT, "refine": False})
+        self.assertEqual(r.status_code, 200, r.text)
+        res = r.json()["result"]
+        self.assertEqual(res["doc_type"], "unknown")
+        self.assertNotEqual(res["verdict"]["code"], "insufficient")
+        self.assertTrue(res.get("doc_type_warning"), "必须提示未识别文档类型")
+
+    def test_user_tos_still_refused(self):
+        r = client.post("/api/reviews", json={"sample_id": TOS, "refine": False})
+        self.assertEqual(r.json()["result"]["verdict"]["code"], "insufficient")
+
+    def test_create_and_detail_shapes_agree(self):
+        """P-04：创建返回 result、详情返回 items，两处结论不能打架。"""
+        created = client.post("/api/reviews", json={"text": FRAGMENT, "refine": False}).json()
+        rid, res = created["id"], created["result"]
+        detail = client.get(f"/api/reviews/{rid}").json()
+        # 创建：verdict 是 dict{code,label,advice}；详情：verdict 是裸字符串 code
+        self.assertEqual(res["verdict"]["code"], detail["verdict"])
+        self.assertEqual(res["verdict"]["code"], detail["report"]["verdict"]["code"])
+        self.assertEqual(len(res["findings"]), len(detail["items"]))
+        self.assertEqual(res["risk_score"], detail["risk_score"])

@@ -73,8 +73,11 @@ class DocTypeGateTest(unittest.TestCase):
         self.assertEqual(v["verdict"]["code"], "reject")
 
     def test_non_agreement_becomes_insufficient(self):
-        """ToS/DPA/SLA 这类文档，即便命中一堆高风险，也不能给签署建议。"""
-        for t in ("user-tos", "dpa", "sla", "order-form", "unknown"):
+        """ToS/DPA/SLA 这类**已识别**的非主协议，即便命中一堆高风险，也不能给签署建议。
+
+        `unknown` 不在此列：它是"没认出来"而不是"认出来不是合同"，按 P-02 改为照常出结论
+        （见 TestUnknownDocType）。"""
+        for t in ("user-tos", "dpa", "sla", "order-form"):
             v = summarize([_f(f"R0{i}", "high") for i in (1, 2, 3)], doc_type=t)
             self.assertEqual(v["verdict"]["code"], "insufficient", t)
 
@@ -137,3 +140,38 @@ class PresentationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestUnknownDocType(unittest.TestCase):
+    """P-02（2026-12-10 线上实测）：粘贴片段没有抬头 -> doc_type=unknown，
+    以前一律给 insufficient，把已经找到的风险条款全吞掉。"""
+
+    def test_unknown_with_high_gives_negotiate(self):
+        v = summarize([_f("R01", "high")], "unknown")
+        self.assertEqual(v["verdict"]["code"], "negotiate")
+
+    def test_unknown_with_three_high_gives_reject(self):
+        v = summarize([_f(f"R0{i}", "high") for i in (1, 2, 3)], "unknown")
+        self.assertEqual(v["verdict"]["code"], "reject")
+
+    def test_unknown_never_says_pass(self):
+        # 只有低风险也不能说"可签"：连是不是合同都没确认
+        v = summarize([_f("R18", "low")], "unknown")
+        self.assertNotEqual(v["verdict"]["code"], "pass")
+        self.assertEqual(v["verdict"]["code"], "caution")
+
+    def test_unknown_without_findings_stays_insufficient(self):
+        v = summarize([], "unknown")
+        self.assertEqual(v["verdict"]["code"], "insufficient")
+
+    def test_user_tos_still_insufficient(self):
+        v = summarize([_f(f"R0{i}", "high") for i in (1, 2, 3)], "user-tos")
+        self.assertEqual(v["verdict"]["code"], "insufficient")
+
+    def test_dpa_still_insufficient(self):
+        v = summarize([_f("R01", "high")], "dpa")
+        self.assertEqual(v["verdict"]["code"], "insufficient")
+
+    def test_none_keeps_old_behaviour(self):
+        v = summarize([_f("R01", "high")])
+        self.assertEqual(v["verdict"]["code"], "negotiate")
