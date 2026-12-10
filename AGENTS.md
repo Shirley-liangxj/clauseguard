@@ -11,6 +11,8 @@
 | `docs/12-协作工作台.md` | 当前任务、裁决记录、硬闸门 |
 | `docs/26-三人协作约定.md` | 多 AI 分工、证据格式、冲突处理（WorkBuddy / Reviewer / lead） |
 | `docs/27-任务卡.md` | 本批次任务，认领后回传 `docs/28-回传-<名字>.md` |
+| `docs/28-回传-WorkBuddy.md` | **WorkBuddy 唯一回传通道**（编号 28 只给它；lead 的验收也写在这） |
+| `docs/29-给WorkBuddy的协作说明.md` | 发给 WorkBuddy 的常驻说明（怎么说话、硬规则、收工格式） |
 
 ## 2. 事实基线
 
