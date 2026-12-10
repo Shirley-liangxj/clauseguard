@@ -99,7 +99,7 @@ Spellbook、LegalOn、Ironclad、Luminance、ContractPodAi、DocuSign Navigator�
 |---|---|---|---|
 | P-01 | 通过 | 端到端可用：创建审查返回 `verdict=reject`、`score=66`、`doc_type=customer-agreement`，报告所需字段齐 | `POST /api/reviews` 200，返回 `{"id":"0871e47a6a8f","result":{...}}` |
 | P-02 | B | **粘贴片段被判 `insufficient`**：不带"MASKER SERVICE AGREEMENT"抬头时 `doc_type` 判不出，直接给"无法判断"。而"粘贴一段条款"是最高频入口 | 同一份文本加抬头→`customer-agreement`；去抬头→`insufficient`，`n_findings=2` |
-| P-03 | **A** | **线上记录会静默消失**：22:01:40 创建的 `0871e47a6a8f`，22:02:26 再取即 404，列表里也没有；同期 9 条旧记录仍在 | `GET /api/reviews/0871e47a6a8f` → 404；`GET /api/reviews` → 10 条不含它 |
+| P-03 | B（原记 A，22:12 下调） | **线上记录消失过一次**：22:01:40 创建 `0871e47a6a8f`，22:02:26 再取 404、列表也没有；同期旧记录在。**22:12 复测 5 次「创建→立即读取」5/5 成功，未复现** | `GET /api/reviews/0871e47a6a8f` → 404；`GET /api/reviews` 10 条不含它；复测 `ok=5 lost=0` |
 | P-04 | B | **同一资源两种形状**：创建返回 `{id,result:{findings}}`，详情返回扁平 `{items,report}` | `web/app.py:356` vs `web/app.py:378` 返回值 |
 
 **打回（RV-02 第 1 类：状态夸大 / 状态漂移）**：`docs/24` 十项里"产品可用"一项，在文档上一直往前推，但线上仍有 P-02/P-03/P-04。文档写完不等于产品可用；P-03 尤其致命——用户昨天审的合同，今天打开没了。
@@ -111,3 +111,5 @@ curl -s -X POST -H "Content-Type: application/json" -d '{"email":"demo@clausegua
 ```
 
 **我的失误也记一笔**：中途我把 `/api/reviews` 的返回当成 list 解析（实际是 `{reviews,stats}`），一度误判"列表为空"；P-03 是改用正确解析后复核确认的，不是解析错误。
+
+**P-03 补充（22:13 自查后自我更正）**：我第一次写的是"A 级、致命"，那是在只测了 1 次的情况下下的结论，按 RV-02 第 1 类"能力夸大"该被自己打回。复测 5/5 正常后改为：**存在一次未解释的写入丢失，但不是稳定复现的缺陷**。要不要当红线，取决于部署日志里 22:01–22:02 有没有重启/DB 覆盖；这条我查不了（看不到服务器），已列 T-11 给 lead。
