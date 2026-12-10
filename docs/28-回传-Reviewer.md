@@ -89,3 +89,25 @@ Spellbook、LegalOn、Ironclad、Luminance、ContractPodAi、DocuSign Navigator�
 - **这条证据的价值不在"竞品有 AI"，而在"这个品类的购买不是自助的"**：四档全销售报价，说明买方决策链里有商务、有采购、有试用期。这直接反驳我们"做个自助注册页就能卖"的隐含假设，也是 T-01 里 2×2 该放的维度之一（自助购买 vs 销售驱动），比"AI 原生度"更能被客户自己判断。
 
 **下一步**：等 lead 的 `docs/36`；`docs/36` 一到，我按上面 8 条出 RV-03，含"不许漏清单"逐项核对。
+
+
+## RV-03 线上实测：产品可用性（触发：用户 22:00 质问"任务全部完成不是文档完成"）
+
+**我不是读代码，是以用户身份把线上跑了一遍**：`http://47.116.143.103/clauseguard/` → 登录 `demo@clauseguard.cn` → 粘贴一份 MSA 片段 → 调报告接口。共 4 条结论，均有请求证据。
+
+| 编号 | 等级 | 结论 | 证据 |
+|---|---|---|---|
+| P-01 | 通过 | 端到端可用：创建审查返回 `verdict=reject`、`score=66`、`doc_type=customer-agreement`，报告所需字段齐 | `POST /api/reviews` 200，返回 `{"id":"0871e47a6a8f","result":{...}}` |
+| P-02 | B | **粘贴片段被判 `insufficient`**：不带"MASKER SERVICE AGREEMENT"抬头时 `doc_type` 判不出，直接给"无法判断"。而"粘贴一段条款"是最高频入口 | 同一份文本加抬头→`customer-agreement`；去抬头→`insufficient`，`n_findings=2` |
+| P-03 | **A** | **线上记录会静默消失**：22:01:40 创建的 `0871e47a6a8f`，22:02:26 再取即 404，列表里也没有；同期 9 条旧记录仍在 | `GET /api/reviews/0871e47a6a8f` → 404；`GET /api/reviews` → 10 条不含它 |
+| P-04 | B | **同一资源两种形状**：创建返回 `{id,result:{findings}}`，详情返回扁平 `{items,report}` | `web/app.py:356` vs `web/app.py:378` 返回值 |
+
+**打回（RV-02 第 1 类：状态夸大 / 状态漂移）**：`docs/24` 十项里"产品可用"一项，在文档上一直往前推，但线上仍有 P-02/P-03/P-04。文档写完不等于产品可用；P-03 尤其致命——用户昨天审的合同，今天打开没了。
+
+**复现命令（给 lead，我不代做 `web/**` 与部署）**：
+```bash
+curl -s -X POST -H "Content-Type: application/json" -d '{"email":"demo@clauseguard.cn","password":"demo123456"}' http://47.116.143.103/clauseguard/api/auth/login
+# 再 POST /api/reviews（text=任意 MSA 片段）拿 id，隔 1 分钟 GET /api/reviews/<id>
+```
+
+**我的失误也记一笔**：中途我把 `/api/reviews` 的返回当成 list 解析（实际是 `{reviews,stats}`），一度误判"列表为空"；P-03 是改用正确解析后复核确认的，不是解析错误。
