@@ -94,12 +94,39 @@ async function renderDashboard() {
   const s = state.stats || { reviews: 0, hits: 0, high: 0, avg_score: 0 };
   const led = await api('api/ledger?horizon=90').catch(() => null);
   const ls = (led && led.stats) || {};
-  const dueBanner = (!led || (!ls.expiring && !ls.overdue)) ? '' : `<div class="panel" style="border-color:#E8C9A0;margin-bottom:18px">
-      <div class="panel-h"><h3>⏰ 到期提醒</h3><div class="sp"></div>
-        <a href="#/ledger" class="muted" style="font-size:12.5px;color:var(--accent)">打开合同台账 →</a></div>
+  const rows = (led && led.rows) || [];
+  // 「今天该做什么」：只放能从数据里算出来、且点一下就能处理的事，凑不满就明说没有
+  const soon = rows.filter(x => x.days_left !== null && x.days_left <= 60)
+                   .sort((a, b) => a.days_left - b.days_left);
+  const overdueN = soon.filter(x => x.days_left < 0).length;
+  const needTalk = rows.filter(x => (x.status || 'open') !== 'signed' &&
+                                     ['reject', 'negotiate'].includes(x.verdict));
+  const noDue = rows.filter(x => x.days_left === null);
+  const todos = [];
+  if (soon.length) todos.push({ ico: '⏰', t: `${soon.length} 份合同 60 天内到期`,
+    d: overdueN ? `其中 ${overdueN} 份已过期，得决定续签、重谈还是换供应商`
+                : '续约前先比对去年版本，重点看涨价与自动续费条款',
+    cta: '去台账处理', href: '#/ledger' });
+  if (needTalk.length) todos.push({ ico: '🖊', t: `${needTalk.length} 份已审查但还没谈完`,
+    d: '结论是「不建议直接签」，但状态还停在待处理',
+    cta: '看必谈清单', href: `#/review/${needTalk[0].id}` });
+  if (noDue.length) todos.push({ ico: '📅', t: `${noDue.length} 份合同缺到期日`,
+    d: '没有到期日就没有提醒，台账也就驱动不了动作',
+    cta: '补到期日', href: '#/ledger' });
+  if (!todos.length) todos.push({ ico: '✓', t: '今天没有到期或待决的合同',
+    d: '可以新建一次审查，或给已有合同补上到期日', cta: '新建审查', href: '#/new' });
+  const todoN = todos[0].ico === '✓' ? 0 : todos.length;
+  const todoPanel = `<div class="panel" style="border-color:#DCE6EF">
+      <div class="panel-h"><h3>今天该做什么</h3><div class="sp"></div>
+        <span class="muted" style="font-size:12.5px">按到期日与待决状态自动排序</span></div>
       <div class="panel-b">
-        <p style="font-size:13px;margin-bottom:10px">${ls.overdue ? `<b style="color:var(--high)">${ls.overdue} 份已过续约/到期日</b> · ` : ''}<b>${ls.expiring} 份将在 90 天内到期</b>。系统不会替你续约，提醒你提前决定：重谈、续签还是换供应商。</p>
-        ${led.expiring.concat(led.overdue).slice(0, 3).map(x => `<a href="#/review/${x.id}" style="display:block;font-size:13px;color:var(--ink);margin-top:6px">${esc(x.title)} <span class="muted">· ${esc(x.vendor || '—')} · ${x.days_left < 0 ? `已过期 ${-x.days_left} 天` : `还有 ${x.days_left} 天`}（${esc(x.due_date || '')}）</span></a>`).join('')}
+        ${todos.map((x, i) => `<div style="display:flex;align-items:center;gap:12px;padding:10px 0;${i ? 'border-top:1px solid var(--line,#EEF1F4)' : ''}">
+          <span style="font-size:18px;width:24px;text-align:center">${x.ico}</span>
+          <div style="flex:1"><b style="font-size:14px">${esc(x.t)}</b>
+            <div class="muted" style="font-size:12.5px;margin-top:2px">${esc(x.d)}</div></div>
+          <a class="btn" href="${x.href}" style="white-space:nowrap">${esc(x.cta)}</a>
+        </div>`).join('')}
+        ${ls.amount_total ? `<div class="muted" style="font-size:12px;margin-top:10px">本年已录合同金额合计 ¥${ls.amount_total.toLocaleString('zh-CN')}（${ls.contracts} 份，其中 ${ls.no_due || 0} 份无到期日）</div>` : ''}
       </div></div>`;
   const all = state.reviews;
   const verdictOpts = [['', '全部结论'], ...Object.entries(VERDICT).map(([k, v]) => [k, v.label])]
@@ -109,7 +136,7 @@ async function renderDashboard() {
     <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:22px">
       <div>
         <div class="muted" style="font-size:12.5px">${new Date().toLocaleDateString('zh-CN', {month:'long', day:'numeric', weekday:'long'})}</div>
-        <h1 style="font-size:26px;margin-top:4px">${esc(state.me.name)}，今天要审哪份协议？</h1>
+        <h1 style="font-size:26px;margin-top:4px">${esc(state.me.name)}，今天有 ${todoN} 件事要处理</h1>
       </div>
       <div style="flex:1"></div>
       <a class="btn btn-primary" href="#/new">＋ 新建审查</a>
@@ -122,7 +149,7 @@ async function renderDashboard() {
       <div class="stat"><div class="k">平均风险分</div><div class="v">${s.avg_score}</div><div class="d">满分 100</div></div>
     </div>
 
-    ${dueBanner}
+    ${todoPanel}
 
     <div class="panel">
       <div class="panel-h"><h3>最近审查</h3><div class="sp"></div>
