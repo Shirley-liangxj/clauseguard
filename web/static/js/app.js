@@ -114,6 +114,12 @@ async function renderDashboard() {
   if (noDue.length) todos.push({ ico: '📅', t: `${noDue.length} 份合同缺到期日`,
     d: '没有到期日就没有提醒，台账也就驱动不了动作',
     cta: '补到期日', href: '#/ledger' });
+  const rnTodo = rows.filter(x => x.renewal && ['renegotiate', 'prepare_switch'].includes(x.renewal.code));
+  if (rnTodo.length) todos.push({ ico: '⚖', t: `${rnTodo.length} 份合同的续约建议是「先谈 / 备选后再续」`,
+    d: rnTodo.filter(x => x.renewal.code === 'prepare_switch').length
+       ? '其中已过期且高风险条款多的，直接按现文本续会重复上一年的问题'
+       : '按现文本直接续签等于把上一年的问题再签一年',
+    cta: '看台账', href: '#/ledger' });
   if (!todos.length) todos.push({ ico: '✓', t: '今天没有到期或待决的合同',
     d: '可以新建一次审查，或给已有合同补上到期日', cta: '新建审查', href: '#/new' });
   const todoN = todos[0].ico === '✓' ? 0 : todos.length;
@@ -1126,6 +1132,16 @@ const fmtMoney = n => (n == null || n === '') ? '—'
   : (Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(Number.isInteger(n / 10000) ? 0 : 1)} 万` : String(n));
 const ledgerFilter = { v: 'all' };
 
+// 续约建议：只解释“为什么这么建议”，不假装懂供应商报价
+function rnCell(r) {
+  const rn = r.renewal;
+  if (!rn) return '<span class="muted">—</span>';
+  return `<div class="rn rn-${rn.tone}">
+      <b>${esc(rn.label)}</b>
+      <div class="muted" style="font-size:11.5px;line-height:1.45;margin-top:2px">${esc(rn.reasons[0] || '')}</div>
+    </div>`;
+}
+
 async function renderLedger() {
   $('#page-title').textContent = '合同台账';
   const led = await api(`api/ledger?horizon=${state.prefs.remind_days}`);
@@ -1174,7 +1190,7 @@ async function renderLedger() {
       <div class="panel-h"><h3>合同清单</h3><div class="sp"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">${chips}</div></div>
       ${rows.length ? `<table class="table"><thead><tr>
-        <th>合同</th><th>金额</th><th>到期</th><th>风险</th><th>签署状态</th><th>审查结论</th>
+        <th>合同</th><th>金额</th><th>到期</th><th>续约建议</th><th>风险</th><th>签署状态</th><th>审查结论</th>
       </tr></thead><tbody>
         ${filtered.map(r => {
           const v = VERDICT[r.verdict] || { label: '—', cls: 'tag-neutral' };
@@ -1184,6 +1200,7 @@ async function renderLedger() {
                 <div class="muted" style="font-size:12px">${esc(r.vendor || '—')} · ${esc(r.doc_type || '')}</div></td>
             <td>${fmtMoney(r.amount)}</td>
             <td>${dueCell(r)}</td>
+            <td>${rnCell(r)}</td>
             <td><b>${r.risk_score}</b><span class="muted"> / 100</span><div class="muted" style="font-size:12px">高 ${r.high || 0} · 中 ${r.mid || 0}</div></td>
             <td><span class="tag ${st.cls}">${st.label}</span></td>
             <td><span class="tag ${v.cls}">${v.label}</span></td>

@@ -556,3 +556,10 @@ body.share-mode .content{max-width:980px;margin:0 auto}
 .btn-danger{background:#C0505A;border-color:#C0505A;color:#fff}
 .btn-danger:hover{background:#A9444E;border-color:#A9444E}
 a.btn{display:inline-flex;align-items:center;text-decoration:none}
+
+/* 台账 · 续约建议 */
+.rn{padding:6px 10px;border-radius:10px;background:#F6F5FB;border-left:3px solid var(--muted)}
+.rn b{font-size:12.5px;font-weight:620}
+.rn-high{background:#FDF3F4;border-left-color:var(--high)}
+.rn-mid{background:#FCF7EE;border-left-color:var(--mid)}
+.rn-low{background:#F1F8F4;border-left-color:var(--low)}

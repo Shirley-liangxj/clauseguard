@@ -600,10 +600,12 @@ def ledger(user_id: str, horizon: int = 90) -> dict:
             "ORDER BY (due_date IS NULL), due_date ASC, created_at DESC",
             (user_id,),
         ).fetchall()
+    from .renewal import decide as _decide
     out = []
     for r in rows:
         d = dict(r)
         d["days_left"] = days_left(d.get("due_date"))
+        d["renewal"] = _decide(d, near_days=horizon)
         out.append(d)
     dated = [r for r in out if r["days_left"] is not None]
     expiring = [r for r in dated if 0 <= r["days_left"] <= horizon]
