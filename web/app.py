@@ -28,6 +28,7 @@ from src.doc_type import classify                            # noqa: E402
 from src.ingest import _normalize, extract_text               # noqa: E402
 from src.llm import _load_config, llm_available, refine_detailed   # noqa: E402
 from src.report import render_json                           # noqa: E402
+from src.rule_extras import EXTRAS                           # noqa: E402
 from src.rules import RULES, RULES_BY_ID, SEVERITY_ORDER      # noqa: E402
 from src.taxonomy import (                                   # noqa: E402
     LAYERS, SUBCLASSES, doc_type_zh, layer_name, subclass_name,
@@ -547,6 +548,9 @@ def rules_catalog():
             {"id": r["id"], "layer": r["layer"], "subclass": r["subclass"], "title": r.get("name", ""),
              "question": r.get("question", ""), "severity": r["severity"], "ideal": r.get("ideal", ""),
              "market": r.get("market", ""),
+             "example": EXTRAS.get(r["id"], {}).get("example", ""),
+             "counter": EXTRAS.get(r["id"], {}).get("counter", ""),
+             "playbook": EXTRAS.get(r["id"], {}).get("playbook", ""),
              "suggestion": r.get("suggestion", ""), "signals": len(r.get("signals", []))}
             for r in RULES
         ],

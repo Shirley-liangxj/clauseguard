@@ -4,6 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>工作台 · 澄雾 Clarity</title>
+<!-- /share/<token> 与 /app 的目录深度不同，相对路径会 404；用 <base> 统一到站点根，
+     必须放在第一个 <link>/<script> 之前生效。 -->
+<script>
+(function () {
+  var root = location.pathname.replace(/\/(app|login|share\/[^\/]*)$/, '/');
+  if (root !== location.pathname) {
+    var b = document.createElement('base');
+    b.href = root;
+    document.head.appendChild(b);
+  }
+})();
+</script>
 <link rel="stylesheet" href="static/css/app.css">
 </head>
 <body>

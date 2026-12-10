@@ -585,7 +585,7 @@ async function renderReview(id, shareToken = null) {
     return `<div style="margin-bottom:6px;font-size:12px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin-top:18px">
         ${SEV[sev]}风险 · ${list.length} 条${dismissedCount ? `<span style="margin-left:8px">（${dismissedCount} 条已标为误报，已收起）</span>` : ''}</div>` +
       list.map(f => `
-        <div class="item ${SEVCLS[sev]}">
+        <div class="item ${SEVCLS[sev]}" id="f-${esc(f.rule_id)}">
           <div class="item-h">
             <span class="tag tag-${SEVCLS[sev]}">${SEV[sev]}</span>
             <span class="rid">${esc(f.rule_id)}</span>
@@ -608,6 +608,33 @@ async function renderReview(id, shareToken = null) {
           </div>`}
         </div>`).join('');
   }).join('');
+
+  // 三栏：条款目录 / 条款正文 / 侧栏。目录用 data-goto + scrollIntoView，
+  // 不能用 href="#f-R01"，否则会触发 hash 路由把整页重渲染。
+  const tocHTML = ['high', 'medium', 'low'].map(sev => {
+    const list = findings.filter(f => f.severity === sev && itemStatus[f.rule_id] !== 'dismissed');
+    if (!list.length) return '';
+    return `<div class="toc-g"><span class="toc-gt">${SEV[sev]}风险 · ${list.length}</span>
+      ${list.map(f => `<button class="toc-i" data-goto="f-${esc(f.rule_id)}">
+        <span class="toc-dot ${SEVCLS[sev]}"></span>
+        <span class="toc-n">${esc(f.name || f.title)}</span>
+        ${mustIds.includes(f.rule_id) ? '<span class="toc-m">必谈</span>' : ''}</button>`).join('')}
+    </div>`;
+  }).join('');
+  const doneN = Object.keys(itemStatus).filter(k => itemStatus[k] && itemStatus[k] !== 'open').length;
+  const railHTML = `<div class="rail-card">
+      <div class="rail-h">处置进度</div>
+      <div class="rail-bar"><i style="width:${doneN / Math.max(findings.length, 1) * 100}%"></i></div>
+      <div class="muted" style="font-size:12px;margin-top:7px">${doneN} / ${findings.length} 条已处理</div>
+    </div>
+    <div class="rail-card">
+      <div class="rail-h">怎么读这份报告</div>
+      <div class="rail-tip">① 先看结论：这份能不能签<br>② 逐条只核对「原文引用」那一段<br>③ 只对「必谈」项去和对方谈</div>
+    </div>
+    <div class="rail-card">
+      <div class="rail-h">边界</div>
+      <div class="rail-tip">${esc(rep.disclaimer || '条款初筛，不构成法律意见；签署前请执业律师复核。')}</div>
+    </div>`;
 
   const dropped = rep.dropped || [];
   const cmpHTML = `
@@ -698,11 +725,23 @@ async function renderReview(id, shareToken = null) {
         <span class="muted" style="font-size:12px">${r.mode === 'llm' ? '模型复核已启用' : '未启用模型复核'}</span>
       </div>
       <div class="panel-b">
-        <div data-pane="items">${itemsHTML || '<div class="muted">没有命中条款</div>'}</div>
+        <div data-pane="items" class="rep3">
+          <aside class="toc">
+            <div class="toc-h">条款目录 <span>${findings.length}</span></div>
+            ${tocHTML || '<div class="muted" style="font-size:12.5px">没有命中条款</div>'}
+          </aside>
+          <div class="rep3-main">${itemsHTML || '<div class="muted">没有命中条款</div>'}</div>
+          <aside class="rail">${railHTML}</aside>
+        </div>
         <div data-pane="cmp" style="display:none">${cmpHTML}</div>
         <div data-pane="raw" style="display:none">${textHTML}</div>
       </div>
     </div>`;
+
+  $$('#view .toc-i').forEach(b => b.onclick = () => {
+    const el = document.getElementById(b.dataset.goto);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 
   $$('#view [data-tab]').forEach(b => b.onclick = () => {
     $$('#view [data-tab]').forEach(x => x.classList.toggle('on', x === b));
@@ -814,28 +853,52 @@ async function renderRules() {
   $('#page-title').textContent = '规则库';
   if (!state.rules) state.rules = await api('api/rules');
   const { layers, rules } = state.rules;
-  const byLayer = layers.map(L => `${L.id} ${L.name.replace('层','')} ${rules.filter(r => r.layer === L.id).length}`).join(' · ');
-  const html = layers.map(L => {
-    const list = rules.filter(r => r.layer === L.id);
-    return `<div class="panel">
-      <div class="panel-h"><h3>${esc(L.name)}</h3>
-        <span class="tag tag-neutral">${list.length} 条</span><div class="sp"></div>
-        <span class="muted" style="font-size:12px">${esc(L.desc)}</span></div>
-      <div class="panel-b" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-        ${list.map(r => `<div class="item ${SEVCLS[r.severity]||r.severity}" style="margin:0">
-          <div class="item-h"><span class="tag tag-${SEVCLS[r.severity]||r.severity}">${SEV[r.severity]}</span>
-            <span class="rid">${esc(r.id)}</span><h4>${esc(r.title)}</h4></div>
-          <div class="muted" style="font-size:12px">判断问题：${esc(r.question)}</div>
-          <div class="sug" style="margin-top:6px"><b>理想条款：</b>${esc(r.ideal)}</div>
-          ${r.market ? `<div class="mkt" style="margin-top:6px"><b>市场基准</b>${esc(r.market)}</div>` : ''}
-        </div>`).join('')}
-      </div></div>`;
-  }).join('');
+
+  const card = r => `<details class="rcard ${SEVCLS[r.severity]||r.severity}" ${r.severity==='high'?'open':''}>
+    <summary class="rsum">
+      <span class="rsev"></span><span class="rid">${esc(r.id)}</span>
+      <span class="rtitle">${esc(r.title)}</span>
+      <span class="tag tag-neutral">${esc(layers.find(L=>L.id===r.layer)?.name.replace('层','')||r.layer)}</span>
+      <span class="sp"></span><span class="muted" style="font-size:12px">${esc(SEV[r.severity]||'')}</span>
+      <span class="rchev">▾</span>
+    </summary>
+    <div class="rbody">
+      <div class="rq"><b>判断问题</b>${esc(r.question)}</div>
+      ${r.ideal?`<div class="rq"><b>理想条款</b>${esc(r.ideal)}</div>`:''}
+      ${r.example?`<div class="rex"><b>典型原文</b><span class="ex">${esc(r.example)}</span></div>`:''}
+      ${r.counter?`<div class="rq"><b>对方怎么写</b>${esc(r.counter)}</div>`:''}
+      ${r.market?`<div class="rq"><b>市场基准</b>${esc(r.market)}</div>`:''}
+      ${r.playbook?`<div class="rpb"><b>可以这样谈</b>${esc(r.playbook)}</div>`:''}
+      <div class="muted" style="font-size:11.5px;margin-top:10px">命中信号 ${r.signals||0} 个 · 默认建议：${esc(r.suggestion||'—')}</div>
+    </div>
+  </details>`;
+
+  const bands = layers.map(L => `<div class="rband"><div class="rb-h">
+      <h3>${esc(L.name)}</h3><span class="tag tag-neutral">${rules.filter(r=>r.layer===L.id).length} 条</span>
+      <div class="sp"></div><span class="muted" style="font-size:12px">${esc(L.desc)}</span></div>
+      <div class="rlist">${rules.filter(r=>r.layer===L.id).map(card).join('')}</div></div>`).join('');
+
   $('#view').innerHTML = `
-    <h1 class="view-h1">规则库</h1>
-    <p class="view-sub">18 条规则按 4 个审查层组织，每条都写了判断问题、理想条款与市场基准——这是产品的专业知识沉淀。</p>
-    <div class="layer-nav">${byLayer.split(' · ').map(t => `<span class="ln">${esc(t)}</span>`).join('')}</div>
-    ${html}`;
+    <h1 class="view-h1">规则库 · 判据卡</h1>
+    <p class="view-sub">18 条规则按 4 个审查层组织。每条卡里除了“判断什么 / 什么算好”，还写了对方为什么这么写、以及一句可以直接抄进谈判邮件的话。</p>
+    <div class="layer-nav" style="margin-bottom:6px">
+      <input id="rq" class="rsearch" placeholder="搜条款、关键词，例如：续约 / 涨价 / 数据">
+    </div>
+    ${bands}
+    <p class="muted" style="font-size:12px;margin-top:16px">「典型原文」为按常见 SaaS 条款改写的示意写法，不是任何厂商的真实原文，不能作为证据引用。</p>`;
+
+  const box = $('#rq');
+  box.addEventListener('input', () => {
+    const q = box.value.trim().toLowerCase();
+    document.querySelectorAll('.rcard').forEach(el => {
+      const hit = !q || el.textContent.toLowerCase().includes(q);
+      el.style.display = hit ? '' : 'none';
+    });
+    document.querySelectorAll('.rband').forEach(b => {
+      const any = [...b.querySelectorAll('.rcard')].some(el => el.style.display !== 'none');
+      b.style.display = any ? '' : 'none';
+    });
+  });
 }
 
 /* ------------------------------------------------ 评测 */
