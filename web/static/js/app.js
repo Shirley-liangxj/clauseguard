@@ -71,6 +71,9 @@ async function route() {
     if (name === 'review' && arg) return await renderReview(arg);
     const fn = routes[name] || renderDashboard;
     await fn();
+    // 页面内已有 h1 时，顶栏不再重复同一标题
+    const t = $('#page-title');
+    if (t && $('#view .view-h1')) t.textContent = '';
   } catch (e) {
     $('#view').innerHTML = `<div class="empty"><div class="big">!</div>${esc(e.message)}</div>`;
   }
@@ -208,26 +211,47 @@ async function renderNew() {
 
 function renderNewStep1() {
   $('#view').innerHTML = `
-    <h1 style="font-size:24px;margin-bottom:6px">审查一份新协议</h1>
-    <p class="muted" style="margin:0 0 22px">先选来源：上传文件、粘贴文本，或直接用内置样例。</p>
-    ${wizBar()}
-    <div class="panel"><div class="panel-b">
-      <div class="srcsel">
-        <div class="src" id="src-upload">
-          <div class="big">📄</div><h5>上传文件</h5><p>.docx / .pdf / .txt</p>
+  <div class="new-grid">
+    <div class="new-main">
+      <h1 class="view-h1">审查一份新协议</h1>
+      <p class="view-sub">先选来源：上传文件、粘贴文本，或直接用内置样例。</p>
+      ${wizBar()}
+      <div class="panel"><div class="panel-b">
+        <div class="srcsel">
+          <div class="src" id="src-upload">
+            <div class="big">📄</div><h5>上传文件</h5><p>.docx / .pdf / .txt</p>
+          </div>
+          <div class="src" id="src-paste">
+            <div class="big">✎</div><h5>粘贴文本</h5><p>从 Word / PDF 复制正文</p>
+          </div>
+          <div class="src" id="src-sample">
+            <div class="big">▤</div><h5>用内置样例</h5><p>Zoom / Asana / Microsoft</p>
+          </div>
         </div>
-        <div class="src" id="src-paste">
-          <div class="big">✎</div><h5>粘贴文本</h5><p>从 Word / PDF 复制正文</p>
+        <input type="file" id="file" accept=".docx,.pdf,.txt,.md" style="display:none">
+        <div id="samples" style="display:none;margin-top:14px" class="chips">
+          ${state.samples.map(x => `<button class="chip" data-sample="${x.id}">${esc(x.label)} <span class="muted">· ${x.doc_type_zh}</span></button>`).join('')}
         </div>
-        <div class="src" id="src-sample">
-          <div class="big">▤</div><h5>用内置样例</h5><p>Zoom / Asana / Microsoft</p>
+      </div></div>
+      <div class="panel"><div class="panel-h"><h3>继续看最近的合同</h3><div class="sp"></div>
+        <a href="#/dashboard" class="muted" style="font-size:12px">全部 →</a></div>
+        <div class="panel-b" id="recent-picks"><div class="muted" style="font-size:12.5px">加载中…</div></div>
+      </div>
+    </div>
+    <aside class="new-side">
+      <div class="panel"><div class="panel-h"><h3>这份协议会被怎么检查</h3></div>
+        <div class="panel-b" id="new-checklist"><div class="muted" style="font-size:12.5px">加载规则清单…</div></div>
+      </div>
+      <div class="panel"><div class="panel-h"><h3>审查边界</h3></div>
+        <div class="panel-b" style="font-size:12.5px;color:var(--ink-2);line-height:1.85">
+          只看采购方（买方）视角；只做条款初筛，不替代律师意见。<br>
+          识别不到《客户协议/MSA》《DPA》等关键文件时会直接告警，而不是硬给结论。
         </div>
       </div>
-      <input type="file" id="file" accept=".docx,.pdf,.txt,.md" style="display:none">
-      <div id="samples" style="display:none;margin-top:16px" class="chips">
-        ${state.samples.map(x => `<button class="chip" data-sample="${x.id}">${esc(x.label)} <span class="muted">· ${x.doc_type_zh}</span></button>`).join('')}
-      </div>
-    </div></div>`;
+    </aside>
+  </div>`;
+  loadNewChecklist();
+  loadRecentPicks();
   $('#src-upload').onclick = () => $('#file').click();
   $('#src-paste').onclick = () => openPaste();
   $('#src-sample').onclick = () => { $('#samples').style.display = 'flex'; };
@@ -241,6 +265,43 @@ function renderNewStep1() {
   });
 }
 
+async function loadRecentPicks() {
+  const box = $('#recent-picks');
+  if (!box) return;
+  try {
+    if (!state.reviews) {
+      const d = await api('api/reviews');
+      state.reviews = d.reviews || d || [];
+    }
+    const rs = (state.reviews || []).slice(0, 3);
+    if (!rs.length) { box.innerHTML = '<div class="muted" style="font-size:12.5px">还没有审查记录，先选一份样例试试。</div>'; return; }
+    box.innerHTML = rs.map(r => `<a class="recent-row" href="#/review/${r.id}">
+      <div style="min-width:0;flex:1"><div class="recent-t">${esc(r.title)}</div>
+        <div class="recent-m">${esc(r.vendor || '—')} · ${fmtTime(r.created_at)}</div></div>
+      <span class="recent-s"><b>${r.high ?? 0}</b><span class="recent-s2">高/${r.total ?? 0} 条</span></span></a>`).join('');
+  } catch (e) { box.innerHTML = ''; }
+}
+
+async function loadNewChecklist() {
+  const box = $('#new-checklist');
+  if (!box) return;
+  try {
+    if (!state.rules) state.rules = await api('api/rules');
+    const { layers, rules } = state.rules;
+    box.innerHTML = layers.map(L => {
+      const n = rules.filter(r => r.layer === L.id).length;
+      return `<div class="chk-row">
+        <div class="chk-ico">${esc(L.id)}</div>
+        <div style="min-width:0">
+          <div class="chk-t">${esc(L.name)} <span class="muted">${n} 条</span></div>
+          <div class="chk-d">${esc(L.desc || '')}</div>
+        </div></div>`;
+    }).join('') + `<div class="chk-foot">共 ${rules.length} 条规则 · 每条都给原文引用与建议改法</div>`;
+  } catch (e) {
+    box.innerHTML = '<div class="muted" style="font-size:12.5px">规则清单加载失败</div>';
+  }
+}
+
 function stashSource(payload, label) {
   wiz.payload = payload; wiz.srcLabel = label;
   wiz.step = 2;
@@ -248,39 +309,64 @@ function stashSource(payload, label) {
 }
 
 function renderNewStep2() {
+  const chars = wiz.payload && wiz.payload.text ? wiz.payload.text.length :
+                (wiz.payload && wiz.payload.filename ? '待解析' : '样例全文');
   $('#view').innerHTML = `
-    <h1 style="font-size:24px;margin-bottom:6px">确认审查配置</h1>
-    <p class="muted" style="margin:0 0 22px">来源：<b>${esc(wiz.srcLabel)}</b></p>
-    ${wizBar()}
-    <div class="panel"><div class="panel-h"><h3>审查立场</h3></div>
-      <div class="panel-b">
-        <div class="optcard">
-          <div class="opt on">
-            <h5>🛒 采购方（买方）</h5><p>盯自动续约、责任上限、数据训练权、单方变更——买方最容易吃亏的条款。本工具固定站在采购方立场。</p>
+  <div class="new-grid">
+    <div class="new-main">
+      <h1 class="view-h1">确认审查配置</h1>
+      <p class="view-sub">来源：<b>${esc(wiz.srcLabel)}</b></p>
+      ${wizBar()}
+      <div class="panel"><div class="panel-h"><h3>审查立场</h3></div>
+        <div class="panel-b">
+          <div class="optcard">
+            <div class="opt on">
+              <h5>采购方（买方）</h5><p>盯自动续约、责任上限、数据训练权、单方变更——买方最容易吃亏的条款。本工具固定站在采购方立场。</p>
+            </div>
+            <div class="opt" style="opacity:.5;cursor:not-allowed">
+              <h5>供应商视角 <span class="tag tag-neutral" style="margin-left:6px">未开放</span></h5><p>反向视角：审我方发出的协议会不会吓跑买方。</p>
+            </div>
           </div>
-          <div class="opt" style="opacity:.55;cursor:not-allowed">
-            <h5>Vendor（供应商）<span class="tag tag-neutral" style="margin-left:6px">即将上线</span></h5><p>反向视角：审我方发出的协议会不会吓跑买方。</p>
+        </div></div>
+      <div class="panel"><div class="panel-h"><h3>审查深度</h3></div>
+        <div class="panel-b">
+          <div class="optcard">
+            <div class="opt ${wiz.refine ? '' : 'on'}" data-depth="fast">
+              <h5>快速 · 关键词规则</h5><p>18 条规则全量跑，1 秒出结果。会包含误报，适合快速摸底。</p>
+            </div>
+            <div class="opt ${wiz.refine ? 'on' : ''}" data-depth="standard">
+              <h5>标准 · 模型精修</h5><p>规则跑完后再由模型复核：删误报、补解释、定位证据。约 20 秒。</p>
+            </div>
           </div>
+        </div></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px">
+        <button class="btn" id="wz-back">← 上一步</button>
+        <button class="btn btn-primary btn-lg" id="wz-go">开始审查</button>
+      </div>
+    </div>
+    <aside class="new-side">
+      <div class="panel"><div class="panel-h"><h3>本次审查</h3></div>
+        <div class="panel-b">
+          <div class="kv"><span>来源</span><b>${esc(wiz.srcLabel)}</b></div>
+          <div class="kv"><span>字数</span><b>${chars}</b></div>
+          <div class="kv"><span>规则</span><b>18 条 · 4 层</b></div>
+          <div class="kv"><span>模式</span><b id="pv-mode">${wiz.refine ? '模型精修' : '关键词规则'}</b></div>
+          <div class="kv"><span>预计</span><b id="pv-eta">${wiz.refine ? '约 20 秒' : '约 1 秒'}</b></div>
         </div>
-      </div></div>
-    <div class="panel"><div class="panel-h"><h3>审查深度</h3></div>
-      <div class="panel-b">
-        <div class="optcard">
-          <div class="opt ${wiz.refine ? '' : 'on'}" data-depth="fast">
-            <h5>⚡ 快速 · 关键词规则</h5><p>18 条规则全量跑，1 秒出结果。会包含误报，适合快速摸底。</p>
-          </div>
-          <div class="opt ${wiz.refine ? 'on' : ''}" data-depth="standard">
-            <h5>🎯 标准 · 模型精修</h5><p>规则跑完后再由模型复核：删误报、补解释、定位证据。约 20 秒。</p>
-          </div>
+      </div>
+      <div class="panel"><div class="panel-h"><h3>你会拿到</h3></div>
+        <div class="panel-b" style="font-size:12.5px;color:var(--ink-2);line-height:1.9">
+          ① 签署结论与风险分<br>② 按 4 层分布的风险条<br>③ 每条条款的原文、问题、建议改法、市场基准<br>④ 必谈清单 + 可导出的谈判邮件
         </div>
-      </div></div>
-    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px">
-      <button class="btn" id="wz-back">← 上一步</button>
-      <button class="btn btn-primary btn-lg" id="wz-go">开始审查</button>
-    </div>`;
+      </div>
+    </aside>
+  </div>`;
   $$('#view [data-depth]').forEach(el => el.onclick = () => {
     wiz.refine = el.dataset.depth === 'standard';
     $$('#view [data-depth]').forEach(x => x.classList.toggle('on', x === el));
+    const m = $('#pv-mode'), e2 = $('#pv-eta');
+    if (m) m.textContent = wiz.refine ? '模型精修' : '关键词规则';
+    if (e2) e2.textContent = wiz.refine ? '约 20 秒' : '约 1 秒';
   });
   $('#wz-back').onclick = () => { wiz.step = 1; renderNewStep1(); };
   $('#wz-go').onclick = () => runReview(wiz.payload);
@@ -620,6 +706,7 @@ async function renderRules() {
   $('#page-title').textContent = '规则库';
   if (!state.rules) state.rules = await api('api/rules');
   const { layers, rules } = state.rules;
+  const byLayer = layers.map(L => `${L.id} ${L.name.replace('层','')} ${rules.filter(r => r.layer === L.id).length}`).join(' · ');
   const html = layers.map(L => {
     const list = rules.filter(r => r.layer === L.id);
     return `<div class="panel">
@@ -636,8 +723,11 @@ async function renderRules() {
         </div>`).join('')}
       </div></div>`;
   }).join('');
-  $('#view').innerHTML = `<h1 style="font-size:24px;margin-bottom:6px">规则库</h1>
-    <p class="muted" style="margin:0 0 20px">18 条规则按 4 个审查层组织。每条规则都有判断问题与理想条款，这是产品的"专业知识"沉淀。</p>${html}`;
+  $('#view').innerHTML = `
+    <h1 class="view-h1">规则库</h1>
+    <p class="view-sub">18 条规则按 4 个审查层组织，每条都写了判断问题、理想条款与市场基准——这是产品的专业知识沉淀。</p>
+    <div class="layer-nav">${byLayer.split(' · ').map(t => `<span class="ln">${esc(t)}</span>`).join('')}</div>
+    ${html}`;
 }
 
 /* ------------------------------------------------ 评测 */
@@ -649,8 +739,8 @@ async function renderEval() {
     return;
   }
   const k = ev.stages.keyword, l = ev.stages.llm;
-  const card = (name, m, color) => `<div class="stat"><div class="k">${name}</div>
-    <div class="v" style="color:${color}">${(m.f1*100).toFixed(1)}<span style="font-size:14px">%</span></div>
+  const card = (name, m, cls) => `<div class="stat"><div class="k">${name}</div>
+    <div class="v ${cls||''}">${(m.f1*100).toFixed(1)}<span style="font-size:14px">%</span></div>
     <div class="d">P ${(m.precision*100).toFixed(1)}% · R ${(m.recall*100).toFixed(1)}% · F1</div></div>`;
   const rows = (ev.records || []).map(rec => `<tr>
     <td>${esc(rec.contract_id || rec.doc || rec.name || '—')}</td>
@@ -661,17 +751,17 @@ async function renderEval() {
   </tr>`).join('');
 
   $('#view').innerHTML = `
-    <h1 style="font-size:24px;margin-bottom:6px">评测与 Badcase</h1>
-    <p class="muted" style="margin:0 0 20px">金标集：${(ev.records||[]).length} 份逐条标注合同、${(ev.records||[]).reduce((a,r)=>a+((r.ground_truth||r.gold||[]).length),0)} 条规则级标准答案。样本量小，呈现的是趋势而不是"准确率 99%"。</p>
+    <h1 class="view-h1">评测与 Badcase</h1>
+    <p class="view-sub">金标集：${(ev.records||[]).length} 份逐条标注合同、${(ev.records||[]).reduce((a,r)=>a+((r.ground_truth||r.gold||[]).length),0)} 条规则级标准答案。样本量小，呈现的是趋势而不是"准确率 99%"。</p>
     <div class="stat-grid">
-      ${card('关键词层 F1', k, 'var(--muted)')}
-      ${card('精修后 F1', l, 'var(--ok)')}
+      ${card('关键词层 F1', k, 'v-dim')}
+      ${card('精修后 F1', l, '')}
       <div class="stat"><div class="k">漏报变化</div><div class="v">${k.fn} → ${l.fn}</div><div class="d">条</div></div>
       <div class="stat"><div class="k">误报变化</div><div class="v">${k.fp} → ${l.fp}</div><div class="d">条</div></div>
     </div>
 
     <div class="panel"><div class="panel-h"><h3>逐份结果</h3></div>
-      <table class="table"><thead><tr><th>合同</th><th>金标</th><th>命中</th><th>漏报 前→后</th><th>误报</th></tr></thead>
+      <table class="table"><thead><tr><th>合同</th><th>金标</th><th>命中</th><th>漏报 前→后</th><th>误报（精修后）</th></tr></thead>
       <tbody>${rows}</tbody></table></div>
 
     <div class="panel"><div class="panel-h"><h3>Badcase 记录</h3><div class="sp"></div>
@@ -680,7 +770,15 @@ async function renderEval() {
         <tbody>${bc.badcases.map(b => `<tr><td>${esc(b.title || '—')}</td><td class="mono">${esc(b.rule_id)}</td>
           <td>${b.kind === 'miss' ? '漏报' : '误报'}</td><td class="muted">${esc(b.note)}</td><td class="muted">${fmtTime(b.created_at)}</td></tr>`).join('')}</tbody></table>`
         : '<div class="empty" style="padding:32px">还没有 Badcase 记录。在报告页把错误命中的条款标为误报即可。</div>'}
-    </div>`;
+    </div>
+
+    <div class="panel"><div class="panel-h"><h3>这组数字的口径</h3></div>
+      <div class="panel-b" style="display:grid;grid-template-columns:1fr 1fr;gap:18px 28px;font-size:12.8px;line-height:1.85;color:var(--ink-2)">
+        <div><b>金标来源</b><br>2 份合同、13 条规则级人工标注（R## 口径）。样本小，只能看趋势，不代表泛化水平。</div>
+        <div><b>关键词层 vs 精修层</b><br>关键词层是规则初筛的召回上限；精修层让模型逐条复核并补漏，代价是少量误报与延迟。</div>
+        <div><b>误报</b><br>命中了但原文并非该风险条款。精修层靠“先引用原文再判断”把误报压到近零，但补漏会引入新误报。</div>
+        <div><b>不可外推</b><br>本产品只做采购方视角的条款初筛，不替代律师意见；没有真实用户验证与付费验证。</div>
+      </div></div>`;
 }
 
 /* ------------------------------------------------ 设置 */
@@ -688,7 +786,7 @@ async function renderSettings() {
   $('#page-title').textContent = '设置';
   const u = state.me;
   $('#view').innerHTML = `
-    <h1 style="font-size:24px;margin-bottom:20px">设置</h1>
+    <h1 class="view-h1" style="margin-bottom:16px">设置</h1>
     <div class="panel"><div class="panel-h"><h3>账号</h3></div><div class="panel-b">
       <div style="display:grid;grid-template-columns:120px 1fr;gap:10px;font-size:13.5px">
         <div class="muted">名字</div><div>${esc(u.name)}</div>
