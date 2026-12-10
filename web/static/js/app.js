@@ -58,7 +58,7 @@ const fmtTime = ts => {
 };
 
 /* ------------------------------------------------ 路由 */
-const routes = { dashboard: renderDashboard, new: renderNew, rules: renderRules, eval: renderEval, settings: renderSettings };
+const routes = { dashboard: renderDashboard, ledger: renderLedger, new: renderNew, rules: renderRules, eval: renderEval, settings: renderSettings };
 
 async function route() {
   const h = (location.hash || '#/dashboard').replace(/^#\/?/, '');
@@ -92,6 +92,15 @@ async function renderDashboard() {
   $('#page-title').textContent = '工作台';
   await loadList();
   const s = state.stats || { reviews: 0, hits: 0, high: 0, avg_score: 0 };
+  const led = await api('api/ledger?horizon=90').catch(() => null);
+  const ls = (led && led.stats) || {};
+  const dueBanner = (!led || (!ls.expiring && !ls.overdue)) ? '' : `<div class="panel" style="border-color:#E8C9A0;margin-bottom:18px">
+      <div class="panel-h"><h3>⏰ 到期提醒</h3><div class="sp"></div>
+        <a href="#/ledger" class="muted" style="font-size:12.5px;color:var(--accent)">打开合同台账 →</a></div>
+      <div class="panel-b">
+        <p style="font-size:13px;margin-bottom:10px">${ls.overdue ? `<b style="color:var(--high)">${ls.overdue} 份已过续约/到期日</b> · ` : ''}<b>${ls.expiring} 份将在 90 天内到期</b>。系统不会替你续约，提醒你提前决定：重谈、续签还是换供应商。</p>
+        ${led.expiring.concat(led.overdue).slice(0, 3).map(x => `<a href="#/review/${x.id}" style="display:block;font-size:13px;color:var(--ink);margin-top:6px">${esc(x.title)} <span class="muted">· ${esc(x.vendor || '—')} · ${x.days_left < 0 ? `已过期 ${-x.days_left} 天` : `还有 ${x.days_left} 天`}（${esc(x.due_date || '')}）</span></a>`).join('')}
+      </div></div>`;
   const all = state.reviews;
   const verdictOpts = [['', '全部结论'], ...Object.entries(VERDICT).map(([k, v]) => [k, v.label])]
     .map(([k, label]) => `<option value="${k}"${dash.verdict === k ? ' selected' : ''}>${esc(label)}</option>`).join('');
@@ -112,6 +121,8 @@ async function renderDashboard() {
       <div class="stat"><div class="k">高风险条款</div><div class="v" style="color:var(--high)">${s.high}</div><div class="d">需要优先谈判</div></div>
       <div class="stat"><div class="k">平均风险分</div><div class="v">${s.avg_score}</div><div class="d">满分 100</div></div>
     </div>
+
+    ${dueBanner}
 
     <div class="panel">
       <div class="panel-h"><h3>最近审查</h3><div class="sp"></div>
@@ -567,6 +578,17 @@ async function renderReview(id, shareToken = null) {
 
     <div id="review-compare"></div>
 
+    ${readonly ? '' : `<div class="panel" style="margin-bottom:18px">
+      <div class="panel-h"><h3>到期与金额</h3><div class="sp"></div>
+        <span class="muted" style="font-size:12px">设了到期日，工作台和台账会在 90 天内提醒你续约/重谈</span></div>
+      <div class="panel-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <label style="font-size:13px">到期日 <input type="date" id="due-date" value="${esc(r.due_date || '')}"></label>
+        <label style="font-size:13px">金额 <input type="number" id="due-amount" min="0" step="0.01" placeholder="可空" style="width:150px" value="${r.amount == null ? '' : r.amount}"></label>
+        <button class="btn" id="due-save">保存</button>
+        <span class="muted" id="due-hint" style="font-size:12.5px">${r.due_date ? `当前：${esc(r.due_date)}${r.amount != null ? ` · ${r.amount}` : ''}` : '还没设到期日'}</span>
+      </div>
+    </div>`}
+
     <div class="verdict">
       <div>
         <span class="eyebrow-light">审查结论</span>
@@ -626,6 +648,20 @@ async function renderReview(id, shareToken = null) {
       renderReview(id);
     } catch (e) { toast(e.message); }
   });
+  const dueSave = $('#due-save');
+  if (dueSave) dueSave.onclick = async () => {
+    try {
+      const d = $('#due-date').value;
+      const a = $('#due-amount').value;
+      const out = await api(`api/reviews/${r.id}/due`, {
+        method: 'PUT',
+        body: JSON.stringify({ due_date: d, amount: a === '' ? null : Number(a) }),
+      });
+      toast(out.days_left == null ? '已保存' : out.days_left < 0
+        ? `已保存（已过期 ${-out.days_left} 天）` : `已保存，还有 ${out.days_left} 天到期`);
+      renderReview(id);
+    } catch (e) { toast(e.message); }
+  };
   if (advance) $('#advance').onclick = async () => {
     try {
       await api(`api/reviews/${r.id}/status`, { method: 'PUT', body: JSON.stringify({ status: advance.to }) });
@@ -846,4 +882,81 @@ async function boot() {
     location.href = 'login';
   }
 }
+/* ------------------------------------------------ 合同台账 */
+const fmtMoney = n => (n == null || n === '') ? '—'
+  : (Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(Number.isInteger(n / 10000) ? 0 : 1)} 万` : String(n));
+const ledgerFilter = { v: 'all' };
+
+async function renderLedger() {
+  $('#page-title').textContent = '合同台账';
+  const led = await api('api/ledger?horizon=90');
+  const s = led.stats || {};
+  const rows = led.rows || [];
+  const horizon = led.horizon || 90;
+
+  const dueCell = r => {
+    if (r.days_left == null) return `<span class="muted" style="font-size:12.5px">未设</span>`;
+    const t = r.days_left < 0 ? `<b style="color:var(--high)">已过期 ${-r.days_left} 天</b>`
+      : r.days_left === 0 ? `<b style="color:var(--high)">今天到期</b>`
+      : r.days_left <= 30 ? `<b style="color:#B7791F">还有 ${r.days_left} 天</b>`
+      : `<span class="muted">还有 ${r.days_left} 天</span>`;
+    return `<div>${t}</div><div class="muted" style="font-size:12px">${esc(r.due_date || '')}</div>`;
+  };
+
+  const filtered = {
+    all: rows,
+    expiring: rows.filter(r => r.days_left != null && r.days_left >= 0 && r.days_left <= horizon),
+    overdue: rows.filter(r => r.days_left != null && r.days_left < 0),
+    no_due: rows.filter(r => r.days_left == null),
+  }[ledgerFilter.v] || rows;
+
+  const chips = [['all', `全部 ${rows.length}`], ['expiring', `临期 ${s.expiring || 0}`],
+    ['overdue', `已过期 ${s.overdue || 0}`], ['no_due', `未设到期日 ${s.no_due || 0}`]]
+    .map(([k, label]) => `<button class="chip${ledgerFilter.v === k ? ' on' : ''}" data-lf="${k}">${label}</button>`).join('');
+
+  $('#view').innerHTML = `
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:22px">
+      <div>
+        <h1 style="font-size:26px">合同台账</h1>
+        <div class="muted" style="font-size:13px;margin-top:6px">按到期日排的合同清单。它只做提醒，不会自动续约、也不会替你改合同。</div>
+      </div>
+      <div style="flex:1"></div>
+      <a class="btn btn-primary" href="#/new">＋ 审新合同</a>
+    </div>
+
+    <div class="stat-grid">
+      <div class="stat"><div class="k">在管合同</div><div class="v">${s.contracts || 0}</div><div class="d">份</div></div>
+      <div class="stat"><div class="k">在途金额</div><div class="v">${fmtMoney(s.amount_total)}</div><div class="d">已填金额合计</div></div>
+      <div class="stat"><div class="k">${horizon} 天内到期</div><div class="v">${s.expiring || 0}</div><div class="d">该谈续约了</div></div>
+      <div class="stat"><div class="k">已过期</div><div class="v" style="color:var(--high)">${s.overdue || 0}</div><div class="d">可能已自动续约</div></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h"><h3>合同清单</h3><div class="sp"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${chips}</div></div>
+      ${rows.length ? `<table class="table"><thead><tr>
+        <th>合同</th><th>金额</th><th>到期</th><th>风险</th><th>签署状态</th><th>审查结论</th>
+      </tr></thead><tbody>
+        ${filtered.map(r => {
+          const v = VERDICT[r.verdict] || { label: '—', cls: 'tag-neutral' };
+          const st = RSTATUS[r.status] || RSTATUS.open;
+          return `<tr data-id="${r.id}" style="cursor:pointer">
+            <td><div style="font-weight:500">${esc(r.title)}</div>
+                <div class="muted" style="font-size:12px">${esc(r.vendor || '—')} · ${esc(r.doc_type || '')}</div></td>
+            <td>${fmtMoney(r.amount)}</td>
+            <td>${dueCell(r)}</td>
+            <td><b>${r.risk_score}</b><span class="muted"> / 100</span><div class="muted" style="font-size:12px">高 ${r.high || 0} · 中 ${r.mid || 0}</div></td>
+            <td><span class="tag ${st.cls}">${st.label}</span></td>
+            <td><span class="tag ${v.cls}">${v.label}</span></td>
+          </tr>`;
+        }).join('')}
+      </tbody></table>`
+      : `<div class="empty"><div class="big">◷</div>还没有合同。<a href="#/new" style="color:var(--accent)">先审一份 →</a></div>`}
+      <div class="panel-b"><p class="muted" style="font-size:12.5px">金额由你在报告页手填，单位自行统一（建议都按万元）；不同币种请勿直接相加。到期日建议填"当前周期结束日"，不是首次签约日。</p></div>
+    </div>`;
+
+  $$('[data-lf]').forEach(b => b.onclick = () => { ledgerFilter.v = b.dataset.lf; renderLedger(); });
+  $$('#view tbody tr[data-id]').forEach(tr => tr.onclick = () => { location.hash = `#/review/${tr.dataset.id}`; });
+}
+
 boot();

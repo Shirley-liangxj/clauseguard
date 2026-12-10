@@ -2,100 +2,232 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>ClauseGuard · 流程现状与目标（v0.1 假设版）</title>
+<title>澄雾 Clarity · 现状服务蓝图（As-Is Service Blueprint）</title>
 <style>
-  :root{--ink:#1a1d21;--sub:#6b7280;--line:#d7dbe0;--bad:#b42318;--good:#0a7a5a;--warn:#b54708;--bg:#fbfbf9}
+  :root{
+    --ink:#1b1d1f; --sub:#686f76; --faint:#9aa1a7; --line:#d8dbde; --line-2:#ebecea;
+    --paper:#fcfcfa; --card:#fff; --red:#a6321f; --red-bg:#fdf4f2; --amber:#8a5a13;
+    --amber-bg:#fdf8ee; --green:#1f6b48; --green-bg:#f2f8f4; --blue:#2b4f7a;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Songti SC","SimSun",serif;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
   *{box-sizing:border-box}
-  body{margin:0;padding:32px 40px 64px;font:14px/1.55 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg)}
-  h1{font-size:22px;margin:0 0 4px}
-  .sub{color:var(--sub);font-size:12.5px;margin-bottom:24px}
-  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--sub);margin:0 0 28px}
-  .legend b{color:var(--ink)}
-  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
-  section{margin-bottom:36px}
-  h2{font-size:15px;margin:0 0 14px;display:flex;align-items:center;gap:8px}
-  h2 .tag{font-size:11px;font-weight:400;color:var(--sub);border:1px solid var(--line);border-radius:10px;padding:1px 8px}
-  .flow{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
-  .node{border:1px solid var(--line);background:#fff;border-radius:8px;padding:10px 11px;min-height:74px;position:relative}
-  .node .n{font-size:11px;color:var(--sub)}
-  .node .t{font-weight:600;font-size:13px;margin:2px 0 4px}
-  .node .d{font-size:11.5px;color:var(--sub);line-height:1.45}
-  .node.broken{border-color:var(--bad);background:#fff6f5}
-  .node.broken .t{color:var(--bad)}
-  .node.missing{border-style:dashed;border-color:var(--warn);background:#fffaf3}
-  .node.missing .t{color:var(--warn)}
-  .node.ours{border-color:#cfd8dc}
-  .arrow{grid-column:span 6;height:14px;display:flex;align-items:center;justify-content:center;color:var(--line)}
-  .why{margin-top:10px;font-size:12px;color:var(--sub)}
-  .why b{color:var(--ink)}
-  table{border-collapse:collapse;width:100%;font-size:12.5px;background:#fff}
-  th,td{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}
-  th{background:#f4f5f3;font-weight:600}
-  .k{color:var(--bad);font-weight:600}
-  .g{color:var(--good);font-weight:600}
-  footer{margin-top:36px;font-size:11.5px;color:var(--sub);border-top:1px solid var(--line);padding-top:12px}
-  @media print{body{background:#fff;padding:12px}section{break-inside:avoid}}
+  body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.6 var(--sans);padding:40px 44px 72px}
+  .wrap{max-width:1240px;margin:0 auto}
+  header{border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:26px}
+  .kicker{font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint)}
+  h1{font:400 27px/1.25 var(--serif);margin:6px 0 8px}
+  .lede{color:var(--sub);font-size:13px;max-width:86ch}
+  .lede b{color:var(--ink)}
+  .legend{display:flex;gap:22px;flex-wrap:wrap;font-size:12px;color:var(--sub);margin:18px 0 0}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .sw{width:11px;height:11px;border-radius:3px;display:inline-block}
+  h2{font:600 13px/1 var(--sans);letter-spacing:.06em;color:var(--blue);margin:34px 0 12px;text-transform:uppercase}
+  /* ---------- blueprint ---------- */
+  .bp{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card);box-shadow:0 1px 0 rgba(0,0,0,.03)}
+  table{width:100%;border-collapse:collapse;table-layout:fixed}
+  th,td{vertical-align:top;text-align:left;padding:10px 12px;border-right:1px solid var(--line-2);border-bottom:1px solid var(--line-2)}
+  th:last-child,td:last-child{border-right:none}
+  thead th{background:#f6f7f5;font-size:12px;color:var(--ink);font-weight:600;border-bottom:1px solid var(--line)}
+  thead th .no{display:block;font:400 11px/1.3 var(--sans);color:var(--faint);margin-bottom:3px}
+  tbody th{width:132px;background:#fafbf9;font-size:12px;font-weight:600;color:#3c4247;line-height:1.45}
+  tbody th small{display:block;font-weight:400;color:var(--faint);font-size:11px;margin-top:3px}
+  td{font-size:12.5px;line-height:1.55;color:#2c3136}
+  .row-pain td{background:var(--red-bg);color:#5c2016}
+  .row-pain th{background:#fbf1ee;color:var(--red)}
+  .row-ours td{background:var(--green-bg)}
+  .row-ours th{background:#eef6f1;color:var(--green)}
+  .row-ev td{font-size:11.5px;color:var(--sub)}
+  .ev{display:inline-block;font-size:10.5px;line-height:1.6;padding:0 5px;border-radius:3px;margin-right:4px;white-space:nowrap}
+  .ev.a{background:#e8eef6;color:#2b4f7a;border:1px solid #cfdbea}
+  .ev.b{background:#f2efe6;color:#6b5a2a;border:1px solid #e2dcc9}
+  .ev.c{background:#f3f3f1;color:#7a7f84;border:1px dashed #d8dbde}
+  ul{margin:0;padding-left:15px}
+  li{margin:2px 0}
+  .sep{height:1px;background:var(--line);margin:0}
+  .note{font-size:12px;color:var(--sub);margin-top:8px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:14px}
+  .card{border:1px solid var(--line);border-radius:9px;background:var(--card);padding:14px 16px}
+  .card h3{font:600 12.5px/1.4 var(--sans);color:var(--blue);margin:0 0 8px;letter-spacing:.02em}
+  .card p{margin:0 0 8px;font-size:12.5px;color:#3a4046}
+  .card p:last-child{margin:0}
+  .num{font-family:var(--serif);color:var(--faint);margin-right:6px}
+  footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--line);font-size:11.5px;color:var(--faint)}
+  @media print{body{padding:10px;background:#fff}.bp{box-shadow:none}}
 </style>
 </head>
 <body>
+<div class="wrap">
 
-<h1>ClauseGuard · 流程现状与目标</h1>
-<div class="sub">v0.1 假设版 · 2026-12-10 · <b>本图是基于公开证据与产品设计的假设，不是访谈结论</b>；待访谈后校正并改版本号</div>
+<header>
+  <div class="kicker">ClauseGuard → 澄雾 Clarity · 产品发现 · v0.2</div>
+  <h1>一份 SaaS 协议，从"要买"到"续约"实际怎么走</h1>
+  <p class="lede">
+    这是<b>现状服务蓝图（as-is service blueprint）</b>，不是功能清单。横向是用户经历的 6 个阶段，纵向是
+    <b>用户动作 → 触点 → 用户心里的话 → 痛点与代价 → 后台谁在接 → 现在拿什么凑合 → 证据 → 我们能在哪一步介入</b>。
+    每个判断都标证据等级：<span class="ev a">A</span>一手公开文件（招标/公告/产品页）·
+    <span class="ev b">B</span>一手用户言论（社媒、评论区）· <span class="ev c">C</span>产品假设、待证。
+  </p>
+  <div class="legend">
+    <span><i class="sw" style="background:var(--red-bg);border:1px solid #e4c9c1"></i>红：现状断点（钱/责任/时间漏在这里）</span>
+    <span><i class="sw" style="background:var(--green-bg);border:1px solid #c9dfd2"></i>绿：澄雾介入点</span>
+    <span><i class="sw" style="background:#e8eef6;border:1px solid #cfdbea"></i>A/B/C：证据等级</span>
+  </div>
+</header>
 
-<div class="legend">
-  <span><i class="dot" style="background:#b42318"></i><b>红</b> 现状断点（钱/责任漏在这里）</span>
-  <span><i class="dot" style="background:#b54708"></i><b>橙虚线</b> 我们还没实现</span>
-  <span><i class="dot" style="background:#0a7a5a"></i><b>绿</b> 已有可运行实现</span>
+<h2>一、现状蓝图：6 个阶段 × 8 条泳道</h2>
+
+<div class="bp">
+<table>
+  <thead>
+    <tr>
+      <th style="width:132px">泳道</th>
+      <th><span class="no">①</span>要买 / 要续</th>
+      <th><span class="no">②</span>收到文本</th>
+      <th><span class="no">③</span>读关键条款</th>
+      <th><span class="no">④</span>谈与改</th>
+      <th><span class="no">⑤</span>签署与归档</th>
+      <th><span class="no">⑥</span>到期与退出</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th>用户动作<small>采购 / 业务负责人</small></th>
+      <td>业务提需求，采购立项、比价、走审批</td>
+      <td>供应商发来 Word/PDF，常是"标准版，不能改"</td>
+      <td>翻价格、期限、服务范围；责任/数据条款看不懂就跳过</td>
+      <td>微信/电话/邮件来回提修改，几轮后忘了改到哪</td>
+      <td>打印签字或电子签，扫描件丢进共享盘/群文件</td>
+      <td>到期前没人提醒；扣费了才发现又续了一年</td>
+    </tr>
+    <tr>
+      <th>触点<small>在哪儿发生</small></th>
+      <td>OA/飞书审批、邮件、比价表</td>
+      <td>邮件附件、微信传文件、供应商门户</td>
+      <td>Word 批注、PDF、打印稿</td>
+      <td>微信、电话、邮件、腾讯文档</td>
+      <td>电子签平台、打印机、扫描仪</td>
+      <td>银行流水、发票、供应商通知</td>
+    </tr>
+    <tr>
+      <th>用户心里的话<small>假设，待靶子测试核对</small></th>
+      <td>"先谈价，条款应该都差不多吧"</td>
+      <td>"这么长，重点看哪几页？"</td>
+      <td>"这条写了自动续约，是不是坑？" "数据到底归谁？"</td>
+      <td>"他答应改的，但改没改进去？"</td>
+      <td>"签完就完事了吧"</td>
+      <td>"又涨价了？当初签的什么来着"</td>
+    </tr>
+    <tr class="row-pain">
+      <th>痛点与代价<small>现状断点</small></th>
+      <td>没人在立项时问"这份协议里哪些条款以后会咬人"</td>
+      <td>文档类型不分：ToS、MSA、订单混在一起审，结论自然错</td>
+      <td>只读看得懂的；责任上限、数据归属、单方终止这类条款被跳过</td>
+      <td>口头承诺没落到纸面；改稿版本对不上，上一版的坑还在</td>
+      <td>归档靠文件名，同名多版；找不到"签的到底是哪版"</td>
+      <td>自动续约+涨价组合拳；退出权留到期末，想换也换不了</td>
+    </tr>
+    <tr>
+      <th>后台谁在接<small>前台看不见</small></th>
+      <td>法务（如无，则采购兼）；财务审预算</td>
+      <td>IT/采购管模板库的很少；多数直接收供应商文本</td>
+      <td>大额才找外部律师；小额自己扛</td>
+      <td>法务出意见（若有）；实际签署人常是业务</td>
+      <td>行政/财务盖章；合同管理员登记台账（多数没有）</td>
+      <td>财务对账；采购续约；法务事后救火</td>
+    </tr>
+    <tr>
+      <th>现在拿什么凑合<small>替代方案</small></th>
+      <td>Excel 比价表、同事经验、供应商话术</td>
+      <td>Word 查找"续约/违约/赔偿"等关键词</td>
+      <td>网上搜"XX 条款 坑"、问朋友、问 AI 聊天框</td>
+      <td>微信聊天记录当变更记录</td>
+      <td>共享盘 + 命名约定（往往失效）</td>
+      <td>手机日历提醒、财务月底对账时发现</td>
+    </tr>
+    <tr>
+      <th>证据<small>等级与来源</small></th>
+      <td><span class="ev c">C</span>采购立项流程为行业通识，待 1 次靶子测试核对</td>
+      <td><span class="ev a">A</span>哈药 2026-10-19 采购公告：集团要求"合同起草/审核/台账/归档"全周期（说明大企业靠平台补）</td>
+      <td><span class="ev b">B</span>人人代码 2026-07-25：自动续费/数据归属/SLA 三处最易被坑；<span class="ev b">B</span>智律云 2026-11-02：退出权别留到期末</td>
+      <td><span class="ev b">B</span>HN 2026-10 Disney+ 讨论：改条款等于新合同，用户没读过；<span class="ev c">C</span>口头承诺未落纸为假设</td>
+      <td><span class="ev c">C</span>归档混乱为假设，待靶子测试</td>
+      <td><span class="ev b">B</span>HN 2026-12 JetBrains 涨价讨论；<span class="ev a">A</span>哈药公告把"合同台账及报表"列为必建模块</td>
+    </tr>
+    <tr class="row-ours">
+      <th>澄雾介入点<small>只做这几步</small></th>
+      <td>不做：立项/比价不进</td>
+      <td>文档闸门：先判是 MSA / ToS / 订单，判不了就明说</td>
+      <td>18 条规则宽召回 + 模型只删误报；每条给原文引用</td>
+      <td>输出"必谈清单 + 改法建议 + 谈判邮件"；不做审批流</td>
+      <td>不做电子签；只留审查记录与版本对比</td>
+      <td>台账 + 到期提醒（90 天），不做自动续约管理</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<p class="note">读法：红色一行是"钱和责任漏掉的地方"；绿色一行是"我们声称能接住的步骤"，绿色格里出现"不做"就是在划边界，面试时这些边界比功能更能说明你想清楚了。</p>
+
+<h2>二、为什么这样画（不是装饰）</h2>
+<div class="grid2">
+  <div class="card">
+    <h3>用的方法</h3>
+    <p><span class="num">1</span><b>用户旅程图</b>提供横轴（阶段）与"想法/情绪/痛点"行；<b>服务蓝图</b>在此之上加"前台触点 / 后台参与者 / 支撑流程"，用来暴露前台看不见的断点。</p>
+    <p><span class="num">2</span>NN/g 的服务蓝图模板明确：阶段（列）× 泳道（行）可增删，<b>证据（evidence）单列一行</b>——所以本图有"证据"泳道，而不是把出处塞进脚注。</p>
+    <p><span class="num">3</span>Meg Crawford / CleverX 的旅程图模板把行固定为 thoughts / emotions / pain points / opportunities，本研究把"opportunities"换成了"澄雾介入点"，避免图变成许愿池。</p>
+  </div>
+  <div class="card">
+    <h3>它回答哪三个问题</h3>
+    <p><span class="num">Q1</span>用户在<b>哪一步</b>最可能吃亏？→ ③读条款、⑥到期，两处都有 B 级证据。</p>
+    <p><span class="num">Q2</span>我们<b>接哪一步</b>？→ ②③④⑥，且 ②③ 是主战场（一次审查 0.1 秒 vs 人工 20–30 分钟）。</p>
+    <p><span class="num">Q3</span>哪些<b>不接</b>？→ 立项比价、审批流、电子签、自动续约管理。接了就变成另一个产品（哈药式平台项目）。</p>
+    <p style="color:var(--sub);font-size:11.5px">来源：NN/g《Service Blueprinting: A Digital Template》、CleverX《Customer journey map template 2026》、SI Labs《Swimlane Diagram》。</p>
+  </div>
 </div>
 
-<section>
-  <h2>一、现状：不用 AI 时，一份 SaaS 合同怎么走 <span class="tag">假设，待访谈校正</span></h2>
-  <div class="flow">
-    <div class="node"><div class="n">① 触发</div><div class="t">要买/要续</div><div class="d">业务提需求，供应商发来 Word/PDF</div></div>
-    <div class="node broken"><div class="n">② 谁看</div><div class="t">没有专职法务</div><div class="d">采购或行政兼着看，遇到大额才找外部律师</div></div>
-    <div class="node broken"><div class="n">③ 怎么读</div><div class="t">挑着读</div><div class="d">看价格、期限、服务范围；责任/数据条款常跳过</div></div>
-    <div class="node broken"><div class="n">④ 怎么改</div><div class="t">口头谈</div><div class="d">微信/电话说"这条改一下"，来回几轮没记录</div></div>
-    <div class="node broken"><div class="n">⑤ 归档</div><div class="t">签名版进共享盘</div><div class="d">文件名各异，下次找不到上一版</div></div>
-    <div class="node broken"><div class="n">⑥ 到期</div><div class="t">没人管</div><div class="d">自动续费扣了才发现；涨价无据可查</div></div>
-  </div>
-  <div class="why"><b>现状的成本在哪：</b>不是"审一份合同花 3 小时"，而是 ②③ 漏看导致的责任上限、数据条款，和 ⑥ 的自动续费/涨价。前者是低频高损，后者是确定性的钱。</div>
-</section>
+<h2>三、目标态：12 环里我们只占 6 环</h2>
+<div class="bp">
+<table>
+  <thead><tr><th style="width:70px">环</th><th>环节</th><th style="width:110px">现状</th><th>澄雾做什么 / 不做什么</th></tr></thead>
+  <tbody>
+    <tr><td>①</td><td>触发（要买/要续）</td><td class="muted">现状外</td><td>不介入</td></tr>
+    <tr><td>②</td><td>上传与解析</td><td style="color:var(--green)">已实现</td><td>.txt/.md/.docx/.pdf，扫描件明确报错</td></tr>
+    <tr><td>③</td><td>文档类型闸门</td><td style="color:var(--green)">已实现</td><td>ToS/订单 → insufficient，不硬给结论</td></tr>
+    <tr><td>④</td><td>18 条规则宽召回</td><td style="color:var(--green)">已实现</td><td>4 层 13 子类，命中即给原文</td></tr>
+    <tr><td>⑤</td><td>模型只删不增</td><td style="color:var(--green)">已实现</td><td>删除必须给理由；失败退回规则档</td></tr>
+    <tr><td>⑥</td><td>五档结论</td><td style="color:var(--green)">已实现</td><td>reject/negotiate/caution/pass/insufficient</td></tr>
+    <tr><td>⑦</td><td>条款清单与处置</td><td style="color:var(--green)">已实现</td><td>采纳/挂起/误报，误报进 Badcase</td></tr>
+    <tr><td>⑧</td><td>版本对比</td><td style="color:var(--green)">已实现</td><td>同标题两版：已解决/新增条款</td></tr>
+    <tr><td>⑨</td><td>谈判材料</td><td style="color:var(--green)">已实现</td><td>必谈清单、改法、谈判邮件、Word/PDF</td></tr>
+    <tr><td>⑩</td><td>到期提醒</td><td style="color:var(--green)">已实现</td><td>到期日 + 90 天临期清单</td></tr>
+    <tr><td>⑪</td><td>审批/签章对接</td><td style="color:var(--red)">不做</td><td>属哈药式平台项目的范围，接了就变实施项目</td></tr>
+    <tr><td>⑫</td><td>合同台账</td><td style="color:var(--green)">已实现</td><td>按到期排序、金额合计、风险与状态</td></tr>
+  </tbody>
+</table>
+</div>
 
-<section>
-  <h2>二、目标：ClauseGuard 介入的 12 环 <span class="tag">绿=已实现　橙=未实现</span></h2>
-  <div class="flow">
-    <div class="node ours"><div class="n">① 触发</div><div class="t">签前 / 续约前</div><div class="d">有合同文件即可开始，无需配置</div></div>
-    <div class="node ours"><div class="n">② 上传解析</div><div class="t">拖入 .docx/.pdf</div><div class="d">文本归一化、扫描件拒绝并给建议</div></div>
-    <div class="node ours"><div class="n">③ 文档闸门</div><div class="t">先判是不是协议</div><div class="d">非协议 → insufficient，不出假结论</div></div>
-    <div class="node ours"><div class="n">④ 规则扫描</div><div class="t">18 条 / 四层</div><div class="d">宽召回，每条带原文位置</div></div>
-    <div class="node ours"><div class="n">⑤ 模型复核</div><div class="t">只删不增</div><div class="d">模型只能否掉误报，不能新增结论</div></div>
-    <div class="node ours"><div class="n">⑥ 五档结论</div><div class="t">reject→pass</div><div class="d">缺关键条款一律 insufficient</div></div>
-    <div class="node ours"><div class="n">⑦ 谈判清单</div><div class="t">按风险排序</div><div class="d">原文 + 为什么 + 建议</div></div>
-    <div class="node ours"><div class="n">⑧ 人工处置</div><div class="t">接受/谈判/存疑/误报</div><div class="d">四态落库，可追溯</div></div>
-    <div class="node ours"><div class="n">⑨ 版本对比</div><div class="t">两稿差异</div><div class="d">标出"风险变了"的条款</div></div>
-    <div class="node missing"><div class="n">⑩ 到期提醒</div><div class="t">续约前开工单</div><div class="d">台账里记到期日，提前 N 天提醒</div></div>
-    <div class="node ours"><div class="n">⑪ 输出</div><div class="t">Word + 审批摘要</div><div class="d">给供应商的回函、给领导的摘要</div></div>
-    <div class="node missing"><div class="n">⑫ 合同台账</div><div class="t">全部合同一处看</div><div class="d">供应商/金额/到期/风险/负责人</div></div>
+<h2>四、这张图还差什么（诚实版）</h2>
+<div class="grid2">
+  <div class="card">
+    <h3>没有的东西</h3>
+    <p>· 没有一次真实用户访谈核对"心里的话"行；<b>全图 C 级假设约占一半</b>。</p>
+    <p>· 没有人工耗时实测：文中 20–30 分钟是<b>按 300 字/分钟、26,585 字合同只挑读关键条款</b>估的，通读约 60–90 分钟；<b>属估算，不可当实测引用</b>。</p>
+    <p>· 没有中国中小企业采购方的直接发言，只有社媒转述（B 级）。</p>
   </div>
-  <div class="why"><b>为什么这样切：</b>④–⑨ 是"审"，⑩⑫ 是"管"。只做审，用户一年用几次；加上 ⑩⑫，"续约/变更"这类每年必发生的事才留得住人——这是把低频工具接进高频流程的唯一办法。</div>
-</section>
-
-<section>
-  <h2>三、每一步的证据状态</h2>
-  <table>
-    <tr><th>环节</th><th>当前证据</th><th>等级</th><th>缺什么</th></tr>
-    <tr><td>①②③ 上传/解析/闸门</td><td>代码 + 单测（扫描件、空文本、非协议均有测试）</td><td class="g">可复现</td><td>真实用户上传的文件分布</td></tr>
-    <tr><td>④⑤⑥⑦ 规则/复核/结论/清单</td><td>13 条标注、P/R/F1 有报告</td><td class="g">可复现（小样本）</td><td>人工通读基线、更多合同</td></tr>
-    <tr><td>⑧⑨ 处置/对比</td><td>API + UI + e2e 测试</td><td class="g">可复现</td><td>真实用户会不会点</td></tr>
-    <tr><td>⑩⑫ 提醒/台账</td><td>只有设计</td><td class="k">未实现</td><td>全部代码</td></tr>
-    <tr><td>整条链路的价值</td><td>公开证据（HN/公众号/消委会/竞品动作）</td><td class="k">未验证</td><td>3 次访谈 + 1 次掐表 + 3 次报价试探</td></tr>
-  </table>
-</section>
+  <div class="card">
+    <h3>怎么把 C 变成 B/A（不用访谈）</h3>
+    <p>· <b>靶子测试</b>：把 demo 给 2–3 个做过 SaaS 采购的人看 10 分钟，只问"哪一步你会卡住"，答完即走（不是访谈）。</p>
+    <p>· <b>招标文件</b>：继续抓同类公告（哈药式），看甲方自己怎么写需求与验收。</p>
+    <p>· <b>评论区/素人笔记</b>：竞品与电子签产品的应用商店评论、社媒吐槽，按"续费/涨价/数据归属"打标签。</p>
+    <p>· 详见 <code>docs/29</code>。</p>
+  </div>
+</div>
 
 <footer>
-  图例口径：绿=仓库里有代码与测试可跑；橙虚线=只有设计稿；红=现状中的断点（假设）。<br>
-  本文件不引用任何未复现数字。访谈完成后请改版本号并标注"经 N 次访谈校正"。
+  澄雾 Clarity · 现状服务蓝图 v0.2 · 2026-12-10 · 证据编号沿用 <code>docs/21</code>；<code>docs/24</code> 为 12 环与验收对应表。
+  本图为产品假设图，不是用户研究结论；每个 C 级格子在拿到 B/A 证据前不得写进对外材料。
 </footer>
 
+</div>
 </body>
 </html>

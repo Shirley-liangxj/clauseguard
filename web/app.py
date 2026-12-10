@@ -120,7 +120,8 @@ def _review(text: str, refine: bool, source: str = "") -> dict:
     }
 
 
-def _persist(user_id: str, title: str, vendor: str, source: str, text: str, result: dict) -> str:
+def _persist(user_id: str, title: str, vendor: str, source: str, text: str, result: dict,
+             due_date: str = "", amount: float | None = None) -> str:
     items = []
     for f in result["findings"]:
         items.append({
@@ -142,6 +143,7 @@ def _persist(user_id: str, title: str, vendor: str, source: str, text: str, resu
         "mid": result["counts"].get("medium", 0), "low": result["counts"].get("low", 0),
         "mode": "llm" if result["used_llm"] else "keyword",
         "elapsed_ms": result["elapsed_ms"], "text": text, "report": result, "items": items,
+        "due_date": due_date, "amount": amount,
     })
 
 
@@ -304,6 +306,8 @@ class ReviewIn(BaseModel):
     data_b64: str | None = None
     title: str = ""
     refine: bool = True
+    due_date: str = ""            # 可选：到期日 YYYY-MM-DD（台账用）
+    amount: float | None = None   # 可选：合同金额（台账用）
 
 
 @app.post("/api/reviews")
@@ -346,7 +350,8 @@ def api_create_review(body: ReviewIn, request: Request):
 
     _guard_llm(body.refine)
     result = _review(text, body.refine, source)
-    rid = _persist(u["id"], title or "未命名合同", vendor, source, text, result)
+    rid = _persist(u["id"], title or "未命名合同", vendor, source, text, result,
+                   due_date=body.due_date, amount=body.amount)
     return {"id": rid, "result": result}
 
 
@@ -356,6 +361,16 @@ def api_list_reviews(request: Request):
     if not u:
         raise HTTPException(401, "请先登录")
     return {"reviews": store.list_reviews(u["id"]), "stats": store.stats(u["id"])}
+
+
+@app.get("/api/ledger")
+def api_ledger(request: Request, horizon: int = 90):
+    """合同台账：到期排序 + 临期/过期清单 + 汇总。horizon 是"临期"窗口天数。"""
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    horizon = max(1, min(int(horizon), 365))
+    return store.ledger(u["id"], horizon)
 
 
 @app.get("/api/reviews/{rid}")
@@ -490,6 +505,23 @@ def api_review_status(rid: str, body: ReviewStatusIn, request: Request):
 
 
 # ---------------------------------------------------------------- 元信息
+
+class DueIn(BaseModel):
+    due_date: str = ""            # YYYY-MM-DD；空串表示清空
+    amount: float | None = None
+
+
+@app.put("/api/reviews/{rid}/due")
+def api_set_due(rid: str, body: DueIn, request: Request):
+    """设置到期日与金额（台账/续约提醒）。格式错、金额为负都返回 400。"""
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    ok, err = store.set_review_due(rid, body.due_date, body.amount, u["id"])
+    if not ok:
+        raise HTTPException(400, err)
+    return {"ok": True, "days_left": store.days_left(body.due_date)}
+
 
 @app.get("/api/health")
 def health():

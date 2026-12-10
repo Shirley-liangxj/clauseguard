@@ -10,6 +10,9 @@ import secrets
 import sqlite3
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +54,8 @@ CREATE TABLE IF NOT EXISTS reviews (
     elapsed_ms  INTEGER,
     status      TEXT NOT NULL DEFAULT 'open'
                 CHECK (status IN ('open', 'negotiating', 'signed')),  -- 合同状态机：open → negotiating → signed
+    due_date    TEXT,              -- 到期日 YYYY-MM-DD（台账/续约提醒用，可空）
+    amount      REAL,              -- 合同金额（台账用，可空；单位由用户自己统一）
     text        TEXT,              -- 原文（便于"重新审查"）
     report      TEXT,              -- 完整 JSON
     created_at  REAL NOT NULL
@@ -90,12 +95,22 @@ CREATE INDEX IF NOT EXISTS idx_items_review ON review_items(review_id);
 """
 
 
-def connect() -> sqlite3.Connection:
+@contextmanager
+def connect() -> Iterator[sqlite3.Connection]:
+    """打开连接并在 with 结束时提交、关闭。
+
+    注意：sqlite3 自带的 `with conn` 只提交不关闭，之前这里直接 return 连接，
+    每个调用都会漏一个文件句柄（Windows 上表现为临时库删不掉 WinError 32）。
+    """
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
-    return conn
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def _migrate_reviews_status(conn: sqlite3.Connection) -> None:
@@ -152,6 +167,17 @@ def _migrate_reviews_status(conn: sqlite3.Connection) -> None:
     """)
 
 
+def _migrate_review_columns(conn: sqlite3.Connection) -> None:
+    """给旧库补 due_date / amount（台账与续约提醒）。幂等。"""
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(reviews)")]
+    if not cols:
+        return
+    if "due_date" not in cols:
+        conn.execute("ALTER TABLE reviews ADD COLUMN due_date TEXT")
+    if "amount" not in cols:
+        conn.execute("ALTER TABLE reviews ADD COLUMN amount REAL")
+
+
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
@@ -160,6 +186,7 @@ def init_db() -> None:
         if cols and "status" not in cols:
             conn.execute("ALTER TABLE review_items ADD COLUMN status TEXT DEFAULT 'open'")
         _migrate_reviews_status(conn)
+        _migrate_review_columns(conn)
 
 
 # 合同状态是单向闭环：open → negotiating → signed（signed 为终态）。
@@ -277,14 +304,15 @@ def save_review(user_id: str | None, payload: dict[str, Any]) -> str:
         conn.execute(
             """INSERT INTO reviews
                (id,user_id,title,vendor,source,doc_type,chars,verdict,risk_score,total,high,mid,low,
-                mode,elapsed_ms,text,report,created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                mode,elapsed_ms,due_date,amount,text,report,created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 rid, user_id, payload["title"], payload.get("vendor", ""), payload.get("source", ""),
                 payload.get("doc_type", ""), payload.get("chars", 0), payload.get("verdict", ""),
                 payload.get("risk_score", 0), payload.get("total", 0), payload.get("high", 0),
                 payload.get("mid", 0), payload.get("low", 0), payload.get("mode", "keyword"),
-                payload.get("elapsed_ms", 0), payload.get("text", ""),
+                payload.get("elapsed_ms", 0), payload.get("due_date") or None,
+                payload.get("amount"), payload.get("text", ""),
                 json.dumps(payload.get("report", {}), ensure_ascii=False), now,
             ),
         )
@@ -304,7 +332,8 @@ def save_review(user_id: str | None, payload: dict[str, Any]) -> str:
 def list_reviews(user_id: str, limit: int = 50) -> list[dict]:
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id,title,vendor,source,doc_type,verdict,risk_score,total,high,mode,status,created_at "
+            "SELECT id,title,vendor,source,doc_type,verdict,risk_score,total,high,mode,status,"
+            "due_date,amount,created_at "
             "FROM reviews WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
             (user_id, limit),
         ).fetchall()
@@ -435,6 +464,72 @@ def stats(user_id: str) -> dict:
         "avg_score": round(row["avg_score"] or 0),
         "by_verdict": {r["verdict"]: r["c"] for r in by_verdict},
     }
+
+
+# ------------------------------------------------------------------ 台账与续约提醒
+
+def days_left(due_date: str | None) -> int | None:
+    """到期日距今还有几天；负数表示已过期；没设或格式错返回 None。"""
+    if not due_date:
+        return None
+    try:
+        return (date.fromisoformat(due_date) - date.today()).days
+    except (TypeError, ValueError):
+        return None
+
+
+def set_review_due(rid: str, due_date: str, amount: float | None,
+                   user_id: str | None = None) -> tuple[bool, str]:
+    """设置合同到期日与金额。due_date 为空表示清空；格式必须是 YYYY-MM-DD。"""
+    due_date = (due_date or "").strip()
+    if due_date:
+        try:
+            date.fromisoformat(due_date)
+        except ValueError:
+            return False, "到期日格式应为 YYYY-MM-DD"
+    if amount is not None and amount < 0:
+        return False, "金额不能为负"
+    with connect() as conn:
+        cur = conn.execute(
+            "UPDATE reviews SET due_date = ?, amount = ? WHERE id = ? AND user_id = ?",
+            (due_date or None, amount, rid, user_id),
+        )
+    return (cur.rowcount > 0, "" if cur.rowcount else "审查记录不存在")
+
+
+def ledger(user_id: str, horizon: int = 90) -> dict:
+    """合同台账：全部合同按到期日排序，并算出统计与临期/已过期清单。
+
+    horizon（天）是"临期"的窗口，默认 90 天——足够覆盖采购/法务提前开工单的周期。
+    没有到期日的记录排在最后，单列 no_due 计数，不假装它是"不急"。
+    """
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id,title,vendor,source,doc_type,verdict,risk_score,total,high,mid,low,"
+            "status,due_date,amount,created_at FROM reviews WHERE user_id = ? "
+            "ORDER BY (due_date IS NULL), due_date ASC, created_at DESC",
+            (user_id,),
+        ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["days_left"] = days_left(d.get("due_date"))
+        out.append(d)
+    dated = [r for r in out if r["days_left"] is not None]
+    expiring = [r for r in dated if 0 <= r["days_left"] <= horizon]
+    overdue = [r for r in dated if r["days_left"] < 0]
+    stats = {
+        "contracts": len(out),
+        "amount_total": round(sum((r.get("amount") or 0) for r in out), 2),
+        "amount_dated": round(sum((r.get("amount") or 0) for r in dated), 2),
+        "expiring": len(expiring),
+        "overdue": len(overdue),
+        "unsigned": sum(1 for r in out if (r.get("status") or "open") != "signed"),
+        "high_risk": sum(1 for r in out if (r.get("high") or 0) > 0),
+        "no_due": len(out) - len(dated),
+    }
+    return {"stats": stats, "rows": out, "expiring": expiring, "overdue": overdue,
+            "horizon": horizon}
 
 
 # ------------------------------------------------------------------ Badcase
