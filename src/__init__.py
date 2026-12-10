@@ -1,2 +1,2 @@
-"""ClauseGuard 审查引擎。"""
+"""澄雾 Clarity 审查引擎。"""
 __version__ = "0.1.0"

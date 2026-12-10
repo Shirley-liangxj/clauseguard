@@ -1,4 +1,4 @@
-# ClauseGuard 运行依赖（Python 3.10+）
+# 澄雾 Clarity 运行依赖（Python 3.10+）
 fastapi>=0.110
 uvicorn>=0.29
 python-docx>=1.1

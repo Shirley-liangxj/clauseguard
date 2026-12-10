@@ -1,4 +1,4 @@
-"""ClauseGuard 审查引擎 CLI 入口。
+"""澄雾 Clarity 审查引擎 CLI 入口。
 
 用法：
   python -m src.main <合同文件> [--out-dir data/reports] [--json-only] [--no-refine]

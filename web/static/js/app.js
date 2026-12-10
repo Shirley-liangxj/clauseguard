@@ -1,4 +1,4 @@
-/* ClauseGuard 工作台前端：无框架，hash 路由 + 模板字符串渲染。
+/* 澄雾 Clarity 工作台前端：无框架，hash 路由 + 模板字符串渲染。
    之所以不用 React：这个体量下构建链的成本大于收益，交付物要能零依赖打开。 */
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -718,7 +718,7 @@ ${lines}
 
 顺祝商祺
 ${state.me.name}${state.me.company ? ' · ' + state.me.company : ''}
-（本邮件由 ClauseGuard 条款审查生成初稿，正式发出前建议由法务复核）`;
+（本邮件由澄雾条款审查生成初稿，正式发出前建议由法务复核）`;
 
   const m = $('#modal');
   m.innerHTML = `

@@ -100,7 +100,7 @@ def build_docx(review: dict, user: dict) -> bytes:
 
     doc.add_paragraph()
     note = doc.add_paragraph(
-        "免责声明：本报告由 ClauseGuard 自动生成，为条款初筛结果，不构成法律意见；"
+        "免责声明：本报告由澄雾自动生成，为条款初筛结果，不构成法律意见；"
         "正式签署前请由执业律师复核。"
     )
     note.runs[0].font.size = Pt(8)

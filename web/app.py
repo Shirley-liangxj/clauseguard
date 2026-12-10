@@ -1,4 +1,4 @@
-"""ClauseGuard Web 应用（产品版）。
+"""澄雾 Clarity Web 应用（产品版）。
 
 页面：/ 落地页 · /login 登录 · /app 工作台（单页应用）
 接口：/api/auth/* 、/api/reviews/* 、/api/meta/*
@@ -39,7 +39,7 @@ RAW_DIR = ROOT / "data" / "contracts" / "raw"
 REPORT_DIR = ROOT / "data" / "reports"
 STATIC = Path(__file__).resolve().parent / "static"
 
-app = FastAPI(title="ClauseGuard", docs_url="/api/docs", openapi_url="/api/openapi.json")
+app = FastAPI(title="澄雾 Clarity", docs_url="/api/docs", openapi_url="/api/openapi.json")
 
 # ---------------------------------------------------------------- 公网演示保护
 PUBLIC_DEMO = os.environ.get("CLAUSEGUARD_PUBLIC", "0") == "1"
@@ -438,7 +438,7 @@ def api_export_docx(rid: str, request: Request):
     from src.exportdoc import build_docx
 
     data = build_docx(r, u)
-    fn = f"ClauseGuard-{r['title'][:20]}.docx"
+    fn = f"澄雾-{r['title'][:20]}.docx"
     return Response(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",

@@ -237,7 +237,7 @@ class ShareApiTest(unittest.TestCase):
         page = anon.get(f"/share/{token}")
         self.assertEqual(page.status_code, 200)
         self.assertIn("text/html", page.headers.get("content-type", ""))
-        self.assertIn("ClauseGuard", page.text)
+        self.assertIn("澄雾", page.text)
         self.assertEqual(anon.put(f"/api/reviews/{rid}/status",
                                   json={"status": "negotiating"}).status_code, 401)
 
