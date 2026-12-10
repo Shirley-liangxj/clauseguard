@@ -36,3 +36,6 @@ data/tmp/
 xhs_*.mjs
 fetch.mjs
 links.mjs
+
+# WorkBuddy 会话目录（会自动生成）
+.workbuddy/

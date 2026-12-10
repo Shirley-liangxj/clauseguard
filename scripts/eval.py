@@ -19,6 +19,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from src.detector import detect  # noqa: E402
 from src.doc_type import classify  # noqa: E402
 from src.llm import refine  # noqa: E402
+from src.verdict import summarize  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ANNOT_DIR = ROOT / "data" / "contracts" / "annotations"
@@ -36,7 +37,7 @@ def _metrics(ground_truth: list[str], predicted: list[str]) -> dict:
     return {"tp": tp, "fp": fp, "fn": fn, "precision": precision, "recall": recall, "f1": f1}
 
 
-def evaluate(annotation: dict) -> dict:
+def evaluate(annotation: dict, use_llm: bool = True) -> dict:
     cid = annotation["contract_id"]
     ground_truth = sorted({f["rule_id"] for f in annotation["findings"]})
     raw_text = (RAW_DIR / f"{cid}.txt").read_text(encoding="utf-8")
@@ -44,12 +45,17 @@ def evaluate(annotation: dict) -> dict:
     detections = detect(raw_text)
     before_ids = sorted({f["rule_id"] for f in detections})
     doctype = classify(raw_text)
-    refined = refine(detections, doctype.type)
+    refined = refine(detections, doctype.type) if use_llm else detections
     after_ids = sorted({f["rule_id"] for f in refined})
+
+    # 产品闸门：真实用户走 web 时，非采购主协议会被判「无法给出签署结论」。
+    # 评测直接把原文喂给 detector，绕过了这道闸门——所以单独算一次，摆在同一张表里。
+    gate = summarize(detections, doctype.type)["verdict"]
 
     return {
         "contract_id": cid,
         "doc_type": annotation.get("doc_type", doctype.type),
+        "gate": {"code": gate["code"], "label": gate["label"]},
         "ground_truth": ground_truth,
         "before": _metrics(ground_truth, before_ids),
         "after": _metrics(ground_truth, after_ids),
@@ -66,7 +72,7 @@ def _micro(rows: list[dict], stage: str) -> dict:
     return {"tp": tp, "fp": fp, "fn": fn, "precision": precision, "recall": recall, "f1": f1}
 
 
-def render_markdown(rows: list[dict]) -> str:
+def render_markdown(rows: list[dict], rules_only: bool = False) -> str:
     import datetime
 
     before = _micro(rows, "before")
@@ -74,7 +80,13 @@ def render_markdown(rows: list[dict]) -> str:
 
     lines = ["# 规则引擎评测报告", ""]
     lines.append(f"评测日期：{datetime.date.today().isoformat()}")
-    lines.append(f"样本数：{len(rows)} 份已标注合同")
+    lines.append(f"样本数：{len(rows)} 份已标注文档")
+    composition = {}
+    for r in rows:
+        composition[r["doc_type"]] = composition.get(r["doc_type"], 0) + 1
+    lines.append("样本构成：" + "、".join(f"{k} × {v}" for k, v in sorted(composition.items())))
+    if rules_only:
+        lines.append("口径：纯规则档（未调模型），精修列与预筛列相同")
     lines.append("")
 
     lines.append("## 汇总指标（精修前 → 精修后）")
@@ -113,6 +125,30 @@ def render_markdown(rows: list[dict]) -> str:
     lines.append("（报=引擎报出的条数，对=真阳性TP，误=误报FP，漏=漏报FN；P=精确率，R=召回率）")
     lines.append("")
 
+    lines.append("## 产品闸门：评测口径 ≠ 产品口径")
+    lines.append("")
+    lines.append("| 文档 | 类型 | 产品会给出的结论 | 是否计入上面的指标 |")
+    lines.append("|---|---|---|---|")
+    blocked = []
+    for r in rows:
+        g = r["gate"]
+        is_blocked = g["code"] == "insufficient"
+        if is_blocked:
+            blocked.append(r["contract_id"])
+        lines.append(
+            f"| {r['contract_id']} | {r['doc_type']} | {g['label']} "
+            f"| {'⚠️ 计入，但产品不会就它给签署结论' if is_blocked else '计入'} |"
+        )
+    lines.append("")
+    if blocked:
+        lines.append(
+            f"⚠️ 其中 {'、'.join(blocked)} 不是采购主协议。真实用户在页面上传这类文件时，"
+            "结论是「无法给出签署结论」（见 `src/verdict.py` 的 insufficient 分支），"
+            "但本表仍按规则命中把它算进了指标。对外引用时**必须同时说明样本构成**，"
+            "否则等于「产品拒绝给结论的文档，被拿来撑召回率」。"
+        )
+        lines.append("")
+
     lines.append("## 结论")
     lines.append("")
     # 结论按真实数字生成，别写死"召回不变"——实测精修会误删低风险条款
@@ -140,13 +176,14 @@ def main() -> None:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
+    rules_only = "--rules-only" in sys.argv
     rows = []
     for ap in sorted(ANNOT_DIR.glob("*.json")):
         annotation = json.loads(ap.read_text(encoding="utf-8"))
-        rows.append(evaluate(annotation))
+        rows.append(evaluate(annotation, use_llm=not rules_only))
 
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    md = render_markdown(rows)
+    md = render_markdown(rows, rules_only=rules_only)
     (REPORT_DIR / "eval-report.md").write_text(md, encoding="utf-8")
     (REPORT_DIR / "eval-report.json").write_text(
         json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8"
