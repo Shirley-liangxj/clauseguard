@@ -43,11 +43,20 @@ def _load_config() -> dict:
     ):
         if os.environ.get(env):
             cfg[key] = os.environ[env]
+    # 欠费/停机/不想花钱时整体停用：不删 key，只是不调用。
+    # 产品行为必须与「没有 key」完全一致（纯规则档），不能因为停用而 500。
+    if os.environ.get("CLAUSEGUARD_LLM_OFF", "").strip().lower() in {"1", "true", "yes", "on"}:
+        cfg["api_key"] = ""
     return cfg
 
 
+def llm_off() -> bool:
+    """是否被显式停用（与「没配 key」区分，用于报告里说清原因）。"""
+    return os.environ.get("CLAUSEGUARD_LLM_OFF", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def llm_available() -> bool:
-    """是否已配置可用的 API Key。"""
+    """是否已配置可用的 API Key（被停用时为 False）。"""
     return bool(_load_config()["api_key"])
 
 
@@ -148,7 +157,14 @@ def refine_detailed(candidates: list[dict], doc_type: str = "") -> dict:
 
     decisions = _decide(candidates, doc_type)
     if decisions is None:
-        return {"findings": candidates, "dropped": [], "used_llm": False}
+        # 说清为什么没精修：停用 / 没配 key / 调用失败，三种在界面上是不同的话术
+        if llm_off():
+            why = "disabled"
+        elif not _load_config()["api_key"]:
+            why = "no_key"
+        else:
+            why = "failed"
+        return {"findings": candidates, "dropped": [], "used_llm": False, "llm_skip": why}
 
     by_id = {d["rule_id"]: d for d in decisions if isinstance(d, dict) and d.get("rule_id")}
 

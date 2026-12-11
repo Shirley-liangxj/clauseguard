@@ -71,7 +71,10 @@ def main():
     ok &= s["required_present"] == 5
     ok &= ("R20", "present") in ids
     ok &= ("R21", "mismatch") in ids
-    ok &= res["verdict"]["code"] != "pass" and res["verdict"].get("gated_by") == "completeness"
+    # 结论要么被完整性抬过档，要么至少在 advice 里点明「完整性发现高危」
+    v = res["verdict"]
+    ok &= v["code"] != "pass" and (v.get("gated_by") == "completeness" or v.get("completeness_high", 0) >= 1)
+    ok &= "完整性" in (v.get("advice") or "")
     ok &= {"R19-1", "R19-2", "R19-3", "R19-4", "R19-5"} <= {i["rule_id"] for i in comp}
     ok &= any(i["rule_id"] == "R21" and i["status"] == "mismatch" for i in comp)
 

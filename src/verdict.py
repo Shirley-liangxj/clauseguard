@@ -148,10 +148,15 @@ def apply_completeness_gate(verdict: dict, high_count: int) -> dict:
     if not high_count or cur not in _RANK:
         return verdict
     floor = "reject" if high_count >= 2 else "negotiate"
-    if _RANK[cur] >= _RANK[floor]:
-        return verdict
-    out = dict(_VERDICT[floor])
-    out["advice"] = out["advice"] + _NOTE.format(n=high_count)
-    out["gated_by"] = "completeness"
-    out["previous_code"] = cur
+    raised = _RANK[cur] < _RANK[floor]
+    out = dict(_VERDICT[floor]) if raised else dict(verdict)
+    # 无论是否抬档，都要在结论里说清「完整性这一关发现了高危」：
+    # 否则「1 条高风险条款 + 1 项必备条款缺失」只会显示成普通的「有保留签署」，
+    # 用户看不出是两类问题叠加。规则分依然不动。
+    if raised:
+        out["previous_code"] = cur
+        out["gated_by"] = "completeness"
+    out["completeness_high"] = high_count
+    if _NOTE.format(n=high_count) not in out.get("advice", ""):
+        out["advice"] = out.get("advice", "") + _NOTE.format(n=high_count)
     return out

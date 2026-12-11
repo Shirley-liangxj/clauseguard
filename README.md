@@ -127,6 +127,8 @@ python scripts/eval.py
 支持 `.txt / .md / .docx / 文本型 .pdf`；扫描件会明确报错，不会假装审完。
 
 **LLM 配置**（可选）：没有 Key 也能跑，只是跳过精修、召回不受影响。
+设 `CLAUSEGUARD_LLM_OFF=1` 可整体停用精修（欠费/不想花钱时用），行为与没配 Key 一致。
+> 状态（2026-12-11）：模型账号欠费停机，默认跑规则档；README 里的精修档数字是此前实测结果，当前不可复现。
 
 ```json
 // config.local.json（已被 .gitignore 忽略）
