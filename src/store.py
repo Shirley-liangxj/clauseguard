@@ -113,6 +113,9 @@ def connect() -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
+    # 护栏 A（用户 2026-12-11 批准）：WAL 下默认 synchronous=NORMAL，
+    # 掉电/被 kill 时可能丢最后几个事务；线上出现过"写入后记录消失"，改成 FULL。
+    conn.execute("PRAGMA synchronous=FULL")
     try:
         yield conn
         conn.commit()
@@ -194,6 +197,10 @@ def init_db() -> None:
             conn.execute("ALTER TABLE review_items ADD COLUMN status TEXT DEFAULT 'open'")
         _migrate_reviews_status(conn)
         _migrate_review_columns(conn)
+        journal = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        sync = conn.execute("PRAGMA synchronous").fetchone()[0]
+    size = DB_PATH.stat().st_size if DB_PATH.exists() else 0
+    print(f"[db] {DB_PATH} | {size/1024:.0f} KB | journal={journal} synchronous={sync}", flush=True)
 
 
 # 合同状态是单向闭环：open → negotiating → signed（signed 为终态）。

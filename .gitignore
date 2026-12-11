@@ -9,6 +9,7 @@ data/reports/*
 
 # 本地服务数据库与截图临时目录
 data/clauseguard.db
+data/backups/
 data/clauseguard.db-shm
 data/clauseguard.db-wal
 data/server-8011.log
