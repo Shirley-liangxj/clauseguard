@@ -565,6 +565,38 @@ async function loadCompare(r) {
   } catch (e) { /* 对比是增强信息，加载失败不影响报告阅读 */ }
 }
 
+// P-01 一页纸决策摘要：只用已有字段做映射（灯=verdict，条目=高/中危 + 缺失必备条款），不新造数字。
+function onePagerHTML(rep) {
+  const v = rep.verdict || {};
+  const light = { sign: 'green', negotiate: 'amber', reject: 'red', insufficient: 'grey' }[v.code] || 'grey';
+  const miss = (rep.completeness || []).filter(c => c.status === 'missing')
+    .map(c => ({ sev: c.severity || 'medium', clause: '全文', quote: c.evidence || '全文未找到对应条款',
+                 sug: c.advice || '', why: c.why || '采购方基线要求' }));
+  const found = (rep.findings || []).filter(f => f.severity === 'high' || f.severity === 'medium')
+    .map(f => ({ sev: f.severity, clause: (f.locator && f.locator.clause) || '未编号',
+                 quote: (f.quote || '').slice(0, 160), sug: f.suggestion || '',
+                 why: `命中${f.layer_name || f.layer || ''}${(f.matched_signals || [])[0] ? ' · 「' + f.matched_signals[0] + '」' : ''}` }));
+  const rank = { high: 0, medium: 1, low: 2 };
+  const all = miss.concat(found).sort((a, b) => rank[a.sev] - rank[b.sev]);
+  const show = all.slice(0, 5);
+  const lightText = { green: '绿 · 可以签', amber: '黄 · 先谈再签', red: '红 · 不建议按本份文本签', grey: '灰 · 材料不足' }[light];
+  const head = light === 'grey'
+    ? (show.length ? `灰 · 材料不足，以下 ${show.length} 条可先改（补齐材料后再定结论）` : '灰 · 材料不足，没有可判断的条款')
+    : lightText + (show.length ? `，${show.length} 条先改` : '，没有必须改的条款');
+  const rows = show.map(it => `<tr>
+      <td class="op-loc">${esc(it.clause)}</td>
+      <td class="op-q">${esc(it.quote)}</td>
+      <td class="op-s">${esc(it.sug)}</td>
+      <td class="op-w">${esc(it.why)}</td></tr>`).join('');
+  return `<div class="one-pager light-${light}">
+    <div class="op-h"><span class="op-light"></span><b>${esc(head)}</b>
+      <span class="muted op-note">只回答四件事：能不能签 / 改哪几条 / 怎么改 / 依据在哪（明细见下）</span></div>
+    ${show.length ? `<table class="op-t"><thead><tr><th>定位</th><th>原文（节选）</th><th>建议改法</th><th>依据</th></tr></thead>
+      <tbody>${rows}</tbody></table>` : '<div class="muted" style="font-size:13px">未发现必须修改的条款。</div>'}
+    ${all.length > show.length ? `<div class="muted" style="font-size:12px;margin-top:6px">另有 ${all.length - show.length} 条中风险项，见下方明细。</div>` : ''}
+  </div>`;
+}
+
 async function renderReview(id, shareToken = null) {
   const readonly = !!shareToken;
   $('#page-title').textContent = readonly ? '审查报告（只读分享）' : '审查报告';
@@ -695,6 +727,7 @@ async function renderReview(id, shareToken = null) {
     <div class="stance"><span>⚖︎</span><div><b>本报告站在采购方 / 使用方立场。</b>
       默认把条款往「对我方风险更低」的方向判：同一个条款，换成供应商视角结论会反过来。
       报告只做条款初筛，不构成法律意见；签署前请执业律师复核。</div></div>
+    ${onePagerHTML(rep)}
     <div class="rep-head">
       <div class="rep-title">
         <h1>${esc(r.title)}</h1>

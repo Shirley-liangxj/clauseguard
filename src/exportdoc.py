@@ -68,6 +68,38 @@ def build_docx(review: dict, user: dict) -> bytes:
         warn = doc.add_paragraph("⚠ " + report["doc_type_warning"])
         warn.runs[0].font.color.rgb = RGBColor(0xB3, 0x26, 0x1E)
 
+    # 一页纸决策摘要（P-01）：放在最前面，打印出来第一页就是这一页
+    from .summary import build as build_summary
+
+    one = build_summary(report, title=review.get("title", ""))
+    doc.add_heading("一页纸结论（先看这页）", level=1)
+    lp = doc.add_paragraph(one["headline"])
+    lp.runs[0].bold = True
+    lp.runs[0].font.size = Pt(12)
+    if one["must_fix"]:
+        hdr2 = ["定位", "原文（节选）", "建议改法", "依据"]
+        t2 = doc.add_table(rows=1, cols=len(hdr2))
+        t2.style = "Light Grid Accent 1"
+        for i, h in enumerate(hdr2):
+            c = t2.rows[0].cells[i]
+            c.text = h
+            _shade(c, "E8EDF5")
+        for it in one["must_fix"]:
+            row = t2.add_row().cells
+            row[0].text = it["clause"]
+            row[1].text = it["quote"]
+            row[2].text = it["suggestion"]
+            row[3].text = it["why"]
+            if it["severity"] == "high":
+                _shade(row[0], "FBE3E1")
+        if one["must_fix_count"] > one["shown_count"]:
+            doc.add_paragraph(
+                f"（另有 {one['must_fix_count'] - one['shown_count']} 条中风险项，见明细）"
+            ).runs[0].font.size = Pt(8)
+    else:
+        doc.add_paragraph("未发现必须修改的条款。")
+    doc.add_paragraph()
+
     # 条款明细
     doc.add_heading("二、条款明细", level=1)
     items = [f for f in report.get("findings", [])]

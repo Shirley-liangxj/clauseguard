@@ -618,3 +618,21 @@ a.ridlink:hover{border-bottom-color:currentColor}
 /* 条款定位：贴着原文引用上方，提示「在原文第几条」 */
 .locator { display:inline-block; margin:6px 0 4px; padding:1px 8px; border-radius:6px;
   background:#F1F3F6; color:#4A5160; font-size:12px; font-weight:600; }
+
+/* P-01 一页纸决策摘要 */
+.one-pager{border:1px solid var(--line-2);border-radius:10px;background:#fff;padding:16px 18px;margin:0 0 18px}
+.one-pager .op-h{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:12px}
+.one-pager .op-h b{font-size:15.5px}
+.one-pager .op-note{margin-left:auto;font-size:12px}
+.one-pager .op-light{width:10px;height:10px;border-radius:50%;flex:0 0 auto}
+.light-green .op-light{background:#2E9E6B}.light-amber .op-light{background:#D9911F}
+.light-red .op-light{background:#D24B3E}.light-grey .op-light{background:#9AA0AA}
+.op-t{width:100%;border-collapse:collapse;font-size:13px}
+.op-t th{text-align:left;font-weight:600;color:var(--ink-3);border-bottom:1px solid var(--line-2);padding:6px 8px 6px 0;font-size:12px}
+.op-t td{padding:9px 8px 9px 0;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.55}
+.op-t tr:last-child td{border-bottom:0}
+.op-loc{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink-2);font-size:12.5px}
+.op-q{color:var(--ink);max-width:320px}
+.op-s{color:var(--ink-2);max-width:280px}
+.op-w{color:var(--ink-3);font-size:12px;max-width:170px}
+@media(max-width:900px){.one-pager .op-note{margin-left:0}.op-q,.op-s{max-width:none}}

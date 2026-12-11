@@ -558,6 +558,22 @@ def api_get_review(rid: str, request: Request):
     return _shape_review(r)
 
 
+@app.get("/api/reviews/{rid}/summary")
+def api_review_summary(rid: str, request: Request):
+    """一页纸决策摘要（P-01）：结论 / 灯 / ≤5 条必改 / 定位。"""
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    r = store.get_review(rid, u["id"])
+    if not r:
+        raise HTTPException(404, "审查记录不存在")
+    from src.summary import build
+
+    shaped = _shape_review(r)
+    body = shaped.get("result") or shaped.get("report") or {}
+    return build(body, title=r.get("title") or "")
+
+
 @app.get("/api/reviews/{rid}/compare")
 def api_compare_review(rid: str, request: Request):
     """同一 title 的上一版对比；没有上一版时返回 available=False。"""
