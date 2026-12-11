@@ -19,6 +19,8 @@ from src import store  # noqa: E402
 TEST_DB = ROOT / "data" / "tmp" / "_api_test.db"
 
 store.DB_PATH = TEST_DB  # 必须在 import web.app 之前替换，app 里用的是同一个 store 模块
+store.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+store.init_db()  # 单独跑本文件时也要建表
 
 from fastapi.testclient import TestClient  # noqa: E402
 

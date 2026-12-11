@@ -59,7 +59,7 @@ const fmtTime = ts => {
 };
 
 /* ------------------------------------------------ 路由 */
-const routes = { dashboard: renderDashboard, ledger: renderLedger, new: renderNew, rules: renderRules, eval: renderEval, settings: renderSettings };
+const routes = { dashboard: renderDashboard, ledger: renderLedger, new: renderNew, rules: renderRules, eval: renderEval, settings: renderSettings, pricing: renderPricing };
 
 async function route() {
   const h = (location.hash || '#/dashboard').replace(/^#\/?/, '');
@@ -553,6 +553,8 @@ async function renderReview(id, shareToken = null) {
   const rep = r.report || {};
   const v = VERDICT[r.verdict] || { label: '—', desc: '', cls: 'tag-neutral' };
   const findings = rep.findings || [];
+  const comp = rep.completeness || [];
+  const csum = rep.completeness_summary || {};
   if (!findings.length && !rep.total) {
     $('#view').innerHTML = `<div class="empty"><div class="big">▤</div>
       <p>这份记录没有完整报告数据。</p>
@@ -669,6 +671,9 @@ async function renderReview(id, shareToken = null) {
   $('#view').innerHTML = `
     ${readonly ? '<a href="/" class="muted" style="font-size:12.5px">← 返回首页</a>'
                : '<a href="#/dashboard" class="muted" style="font-size:12.5px">← 返回工作台</a>'}
+    <div class="stance"><span>⚖︎</span><div><b>本报告站在采购方 / 使用方立场。</b>
+      默认把条款往「对我方风险更低」的方向判：同一个条款，换成供应商视角结论会反过来。
+      报告只做条款初筛，不构成法律意见；签署前请执业律师复核。</div></div>
     <div class="rep-head">
       <div class="rep-title">
         <h1>${esc(r.title)}</h1>
@@ -735,6 +740,17 @@ async function renderReview(id, shareToken = null) {
           ${must.length ? must.map((f,i) => `<span class="chip">${i+1}. ${esc(f.name || f.title)}</span>`).join('') : '<span class="muted">没有必谈项</span>'}
         </div></div>
     </div>
+
+    ${comp.length ? `<div class="panel">
+      <div class="panel-h"><h3>完整性核查</h3><div class="sp"></div>
+        <span class="muted" style="font-size:12px">必备条款 ${csum.required_present ?? 0}/${csum.required_total ?? 0} 类 · 问题 ${csum.risk_count ?? 0} 项</span></div>
+      <div class="panel-b">${comp.map(it => `<div style="display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #EFEAE2">
+        <span style="width:14px;color:${it.status === 'present' ? '#2E7D4F' : '#B4552A'}">${it.status === 'present' ? '✓' : '✗'}</span>
+        <div style="flex:1"><b style="font-weight:600;font-size:13.5px">${esc(it.name)}</b>
+          ${it.status !== 'present' ? `<div class="muted" style="font-size:12.5px;line-height:1.6">${esc(it.why || '')}${it.evidence ? ` · ${esc(it.evidence)}` : ''}</div>` : ''}</div>
+        <span class="tag tag-neutral" style="height:20px">${esc(it.rule_id)}</span></div>`).join('')}
+        <div class="muted" style="font-size:12px;margin-top:10px">完整性核查独立于上面的风险分：风险条款扫到几条，与「合同该有的条款有没有」是两件事。</div>
+      </div></div>` : ''}
 
     <div class="panel">
       <div class="panel-h">
@@ -874,6 +890,9 @@ ${state.me.name}${state.me.company ? ' · ' + state.me.company : ''}
 async function renderRules() {
   $('#page-title').textContent = '规则库';
   if (!state.rules) state.rules = await api('api/rules');
+  state.playbook = await api('api/rules/settings');
+  const pb = state.playbook;
+  const off = new Set(pb.disabled || []);
   const { layers, rules } = state.rules;
 
   const card = r => `<details class="rcard ${SEVCLS[r.severity]||r.severity}" ${r.severity==='high'?'open':''}>
@@ -881,7 +900,9 @@ async function renderRules() {
       <span class="rsev"></span><span class="rid">${esc(r.id)}</span>
       <span class="rtitle">${esc(r.title)}</span>
       <span class="tag tag-neutral">${esc(layers.find(L=>L.id===r.layer)?.name.replace('层','')||r.layer)}</span>
-      <span class="sp"></span><span class="muted" style="font-size:12px">${esc(SEV[r.severity]||'')}</span>
+      <span class="sp"></span>
+      <label class="rsw" title="关掉后，这条不再出现在报出清单里"><input type="checkbox" data-rid="${esc(r.id)}" ${off.has(r.id)?'':'checked'}> 报</label>
+      <span class="muted" style="font-size:12px">${esc(SEV[r.severity]||'')}</span>
       <span class="rchev">▾</span>
     </summary>
     <div class="rbody">
@@ -907,7 +928,54 @@ async function renderRules() {
       <input id="rq" class="rsearch" placeholder="搜条款、关键词，例如：续约 / 涨价 / 数据">
     </div>
     ${bands}
+    <div class="pbook">
+      <div class="pb-h"><h3>我的审查口径</h3>
+        <div class="sp"></div>
+        <span class="muted" style="font-size:12px">关掉的项不再报出；自定义规则按关键词命中</span></div>
+      <div class="pb-b">
+        <div class="pb-left">
+          <div class="pb-t">自定义规则 <span class="tag tag-neutral">${(pb.custom||[]).length}</span></div>
+          ${(pb.custom||[]).map(c=>`<div class="pb-row">
+            <b>${esc(c.title)}</b>
+            <span class="pb-kw">${esc(c.keywords)}</span>
+            <span class="muted" style="font-size:12px">${esc(layers.find(L=>L.id===c.layer)?.name||c.layer)} · ${esc(SEV[c.severity]||c.severity)}</span>
+            <div class="sp"></div>
+            <button class="btn-mini" data-del="${esc(c.id)}">删除</button></div>`).join('') || '<p class="muted" style="font-size:12.5px;margin:6px 0 0">还没有自定义规则。比如加一条“必须写明数据存储地”，关键词填“存储地,数据中心”。</p>'}
+          <form class="pb-form" id="pb-form">
+            <input name="title" placeholder="规则名，例如：必须写明数据存储地" required>
+            <input name="keywords" placeholder="关键词，逗号分隔，例如：存储地,数据中心" required>
+            <div class="pb-line">
+              <select name="layer">${layers.map(L=>`<option value="${L.id}">${esc(L.name)}</option>`).join('')}</select>
+              <select name="severity"><option value="high">高</option><option value="medium" selected>中</option><option value="low">低</option></select>
+              <button class="btn btn-primary btn-sm" type="submit">添加</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
     <p class="muted" style="font-size:12px;margin-top:16px">「典型原文」为按常见 SaaS 条款改写的示意写法，不是任何厂商的真实原文，不能作为证据引用。</p>`;
+
+  const saveOff = async () => {
+    const disabled = [...document.querySelectorAll('.rsw input')].filter(i=>!i.checked).map(i=>i.dataset.rid);
+    await fetch('api/rules/settings', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({disabled})});
+    toast(disabled.length ? `已关掉 ${disabled.length} 条，下次审查生效` : '已恢复默认口径');
+  };
+  document.querySelectorAll('.rsw input').forEach(i => i.addEventListener('click', e => e.stopPropagation()));
+  document.querySelectorAll('.rsw input').forEach(i => i.addEventListener('change', saveOff));
+  document.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async e => {
+    e.preventDefault();
+    await fetch('api/custom-rules/' + b.dataset.del, {method:'DELETE'});
+    delete state.rules; delete state.playbook; renderRules();
+  }));
+  const form = $('#pb-form');
+  if (form) form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const r = await fetch('api/custom-rules', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({title: fd.get('title'), keywords: fd.get('keywords'), layer: fd.get('layer'), severity: fd.get('severity')})});
+    if (!r.ok) { toast((await r.json()).detail || '添加失败'); return; }
+    delete state.rules; delete state.playbook; renderRules();
+  });
 
   const box = $('#rq');
   if (state.ruleFocus) {
@@ -989,6 +1057,19 @@ async function renderSettings() {
   $('#view').innerHTML = `
     <h1 class="view-h1">设置</h1>
     <p class="view-sub">这里改的东西会直接影响审查流程与台账提醒，不是摆设。</p>
+
+    <div class="panel" style="margin-bottom:14px">
+      <div class="panel-h"><h3>数据怎么走</h3><div class="sp"></div>
+        <span class="tag tag-neutral">一句话：合同不出你这台服务器</span></div>
+      <div style="padding:4px 18px 16px;font-size:13px;line-height:1.9;color:var(--ink-2)">
+        <div>· <b>关键词档</b>：完全本地。合同文本只进本机 SQLite，不调用任何外部接口。</div>
+        <div>· <b>LLM 精修档</b>：只把<b>命中的条款候选片段（每条约 200–400 字）</b>发给模型做“这条是不是误报”的判断，
+          不发全文、不发公司名与联系人、不发合同以外的文件；模型返回的是“保留/删除”的布尔判断，不生成新条款。</div>
+        <div>· <b>数据控制权</b>：不训练、不留存（按接口方默认不留存设置）。审查报告、原文、处置记录都存在贵司自有的库里，
+          导出与删除都在本页完成。</div>
+        <div>· <b>如果你不接受任何文本出网</b>：只用关键词档，把精修关掉即可，产品照样可用（会多报一些误报，需要人工扫一眼）。</div>
+      </div>
+    </div>
 
     <div class="set-grid">
       <div class="panel">
@@ -1235,3 +1316,36 @@ async function renderLedger() {
 }
 
 boot();
+
+
+/* ------------------------------------------------ 定价（对外页） */
+async function renderPricing() {
+  $('#page-title').textContent = '定价';
+  const tiers = [
+    { name: '试用', price: '¥0', unit: '3 份 / 月', feats: ['关键词规则档（全 18 条）', '条款引用 + 谈判话术', '合同台账与到期提醒', '无 LLM 精修'], cta: '直接开始', hot: false },
+    { name: '专业版', price: '¥399', unit: '/ 月 · 年付 ¥3,990', feats: ['不限份数关键词审查', 'LLM 精修（每日 200 次全站额度）', '自定义口径（关闭细项 / 加自己的规则）', 'Word 报告导出 / 只读分享链接', '采购方立场 + 市场基准'], cta: '联系购买', hot: true },
+    { name: '团队版', price: '¥1,299', unit: '/ 月 · 3 席位起', feats: ['专业版全部', '共享审查口径（团队 Playbook）', '多席位与审批回传', '私有化 / 专属部署（另议）'], cta: '预约演示', hot: false },
+  ];
+  $('#view').innerHTML = `
+    <h1 class="view-h1">定价</h1>
+    <p class="view-sub">按「审一份合同的工时」计价：外部律师初审一份 SaaS 主协议通常 2–4 小时，
+      按 800–1,500 元/小时计，这里的目标是把这段工时压到 10 分钟以内、且留下可复核的依据。</p>
+    <div class="tiers">${tiers.map(t => `
+      <div class="tier ${t.hot ? 'hot' : ''}">
+        ${t.hot ? '<div class="tier-badge">最常选</div>' : ''}
+        <div class="tier-name">${esc(t.name)}</div>
+        <div class="tier-price">${esc(t.price)}<span>${esc(t.unit)}</span></div>
+        <ul class="tier-feats">${t.feats.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
+        <button class="btn ${t.hot ? 'btn-primary' : ''} btn-block" data-tier="${esc(t.name)}">${esc(t.cta)}</button>
+      </div>`).join('')}
+    </div>
+    <div class="pricing-note">
+      <div><b>怎么算这笔账</b>：一个采购/行政每季度签 6–10 份 SaaS，人工通读一份约 40–60 分钟且容易漏「自动续约 / 单方涨价 / 数据训练」三类条款；
+        用工具把「找条款」压到分钟级，省下的是重复劳动，不是律师的判断。</div>
+      <div><b>定价依据</b>：竞品法天使合同审查档 ¥1,999 起、幂律 MeCheck 面向法务团队；
+        本产品不打法务团队，打「没有专职法务、但每季度要签几份 SaaS」的采购/行政，所以按「月费 + 份数」而不是「按份收费」。</div>
+      <div><b>还没验证的</b>：以上是假设，不是实测——没有付费用户、没有定价测试、没有转化数据。真上线前要先做 10 次价格访谈。</div>
+    </div>
+    <p class="muted" style="font-size:12px;margin-top:14px">P.S. 当前为演示环境，所有套餐都可直接体验全部功能，不涉及支付。</p>`;
+  $$('[data-tier]').forEach(b => b.onclick = () => toast(`已记录意向：${b.dataset.tier}（演示环境，不会真的下单）`));
+}

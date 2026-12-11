@@ -121,6 +121,53 @@ def _review(text: str, refine: bool, source: str = "") -> dict:
     }
 
 
+def _apply_playbook(result: dict, text: str, user_id: str) -> dict:
+    """按客户自己的审查口径裁剪结果。
+
+    两件事：① 客户关掉的细项不再报（不删记录，只从"报给你的清单"里拿掉）；
+    ② 客户自己加的关键词规则追加进结果。检测信号本身不动 —— 客户能改口径，
+    但改不坏系统；关掉的项仍可在"已排除"里看到，便于复核。
+    """
+    prefs = store.get_rule_prefs(user_id) if user_id else {}
+    disabled = {rid for rid, on in prefs.items() if not on}
+    findings = [f for f in result.get("findings", []) if f.get("rule_id") not in disabled]
+
+    customs = [c for c in store.list_custom_rules(user_id) if c.get("enabled")] if user_id else []
+    low = text.lower()
+    for c in customs:
+        kws = [k.strip() for k in str(c["keywords"]).replace("，", ",").split(",") if k.strip()]
+        hit = next((k for k in kws if k.lower() in low), None)
+        if not hit:
+            continue
+        i = low.find(hit.lower())
+        seg = text[max(0, i - 120): i + len(hit) + 120].strip()
+        findings.append({
+            "rule_id": c["id"], "name": c["title"], "severity": c["severity"],
+            "layer": c["layer"], "subclass": "", "quote": seg,
+            "matched_signals": [hit], "signals": [hit],
+            "suggestion": c.get("suggestion") or "按贵司口径人工确认",
+            "custom": True,
+        })
+
+    findings.sort(key=lambda f: (SEVERITY_ORDER[f["severity"]], f["rule_id"]))
+    for f in findings:
+        f["layer_name"] = layer_name(f["layer"])
+        f["subclass_name"] = subclass_name(f.get("subclass", ""))
+        f["severity_order"] = SEVERITY_ORDER[f["severity"]]
+        f["is_must_talk"] = f["rule_id"] in MUST_TALK
+        f["market"] = RULES_BY_ID.get(f["rule_id"], {}).get("market", "")
+
+    summary = summarize(findings, result.get("doc_type", ""))
+    result.update({
+        "findings": findings, "total": summary["total"], "counts": summary["counts"],
+        "verdict": summary["verdict"], "risk_score": summary["risk_score"],
+        "by_layer": summary["by_layer"], "top3": [f["rule_id"] for f in summary["top3"]],
+        "playbook": {"disabled": len(disabled), "custom": len(customs),
+                     "removed": len(result.get("findings", [])) - len(findings) + len(customs)},
+    })
+    return result
+
+
 def _persist(user_id: str, title: str, vendor: str, source: str, text: str, result: dict,
              due_date: str = "", amount: float | None = None) -> str:
     items = []
@@ -434,6 +481,7 @@ def api_create_review(body: ReviewIn, request: Request):
 
     _guard_llm(body.refine)
     result = _review(text, body.refine, source)
+    result = _apply_playbook(result, text, u["id"])
     result.setdefault("dropped_count", len(result.get("dropped") or []))
     result.setdefault("total", len(result.get("findings") or []))
     rid = _persist(u["id"], title or "未命名合同", vendor, source, text, result,
@@ -672,6 +720,67 @@ def rules_catalog():
             for r in RULES
         ],
     }
+
+
+class RulePrefsIn(BaseModel):
+    disabled: list[str] = []
+
+
+class CustomRuleIn(BaseModel):
+    title: str
+    keywords: str
+    layer: str = "L1"
+    severity: str = "medium"
+    suggestion: str = ""
+
+
+@app.get("/api/rules/settings")
+def rules_settings(request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    prefs = store.get_rule_prefs(u["id"])
+    return {"disabled": sorted([k for k, v in prefs.items() if not v]),
+            "custom": store.list_custom_rules(u["id"])}
+
+
+@app.put("/api/rules/settings")
+def save_rules_settings(body: RulePrefsIn, request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    valid = {r["id"] for r in RULES}
+    off = [rid for rid in body.disabled if rid in valid]
+    prefs = {r["id"]: (r["id"] not in off) for r in RULES}
+    store.set_rule_prefs(u["id"], prefs)
+    return {"disabled": sorted(off)}
+
+
+@app.post("/api/custom-rules")
+def add_custom_rule(body: CustomRuleIn, request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    title = (body.title or "").strip()
+    kws = (body.keywords or "").strip()
+    if len(title) < 2 or not kws:
+        raise HTTPException(400, "规则名至少 2 个字，关键词不能为空")
+    if body.layer not in LAYERS:
+        raise HTTPException(400, "审查层不存在")
+    if body.severity not in ("high", "medium", "low"):
+        raise HTTPException(400, "严重度只能是 high/medium/low")
+    return store.add_custom_rule(u["id"], title, kws, body.layer, body.severity,
+                                 (body.suggestion or "").strip())
+
+
+@app.delete("/api/custom-rules/{cid}")
+def remove_custom_rule(cid: str, request: Request):
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    if not store.delete_custom_rule(u["id"], cid):
+        raise HTTPException(404, "规则不存在")
+    return {"ok": True}
 
 
 @app.get("/api/eval")

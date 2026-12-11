@@ -101,6 +101,27 @@ CREATE INDEX IF NOT EXISTS idx_reviews_user ON reviews(user_id, created_at DESC)
 CREATE INDEX IF NOT EXISTS idx_items_review ON review_items(review_id);
 """
 
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS rule_prefs (
+    user_id     TEXT NOT NULL,
+    rule_id     TEXT NOT NULL,
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    updated_at  REAL NOT NULL,
+    PRIMARY KEY (user_id, rule_id)
+);
+
+CREATE TABLE IF NOT EXISTS custom_rules (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    keywords    TEXT NOT NULL,        -- 逗号分隔，命中任一即报
+    layer       TEXT NOT NULL,
+    severity    TEXT NOT NULL,
+    suggestion  TEXT,
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    created_at  REAL NOT NULL
+);
+"""
 
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
@@ -649,3 +670,59 @@ def list_badcases(limit: int = 50) -> list[dict]:
             (limit,),
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+# --------------------------------------------------------------------------
+# Playbook：客户自己的审查口径（细项开关 + 自定义规则）
+# 设计取舍：这里只做「命中层的取舍」，不改检测信号本身 —— 让客户能改口径，
+# 但不能把系统改坏；命中与否仍由 rules.py 决定，配置只决定「报不报」。
+# --------------------------------------------------------------------------
+
+def get_rule_prefs(user_id: str) -> dict:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT rule_id, enabled FROM rule_prefs WHERE user_id = ?", (user_id,)
+        ).fetchall()
+    return {r["rule_id"]: bool(r["enabled"]) for r in rows}
+
+
+def set_rule_prefs(user_id: str, prefs: dict) -> dict:
+    now = time.time()
+    with connect() as conn:
+        for rid, enabled in prefs.items():
+            conn.execute(
+                "INSERT INTO rule_prefs (user_id, rule_id, enabled, updated_at) VALUES (?,?,?,?) "
+                "ON CONFLICT(user_id, rule_id) DO UPDATE SET enabled=excluded.enabled, "
+                "updated_at=excluded.updated_at",
+                (user_id, rid, 1 if enabled else 0, now),
+            )
+    return get_rule_prefs(user_id)
+
+
+def list_custom_rules(user_id: str) -> list[dict]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM custom_rules WHERE user_id = ? ORDER BY created_at", (user_id,)
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def add_custom_rule(user_id: str, title: str, keywords: str, layer: str,
+                    severity: str, suggestion: str = "") -> dict:
+    cid = "C" + uuid.uuid4().hex[:6]
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO custom_rules (id,user_id,title,keywords,layer,severity,suggestion,"
+            "enabled,created_at) VALUES (?,?,?,?,?,?,?,1,?)",
+            (cid, user_id, title, keywords, layer, severity, suggestion, time.time()),
+        )
+    return {"id": cid, "title": title, "keywords": keywords, "layer": layer,
+            "severity": severity, "suggestion": suggestion, "enabled": 1}
+
+
+def delete_custom_rule(user_id: str, cid: str) -> bool:
+    with connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM custom_rules WHERE id = ? AND user_id = ?", (cid, user_id)
+        )
+        return cur.rowcount > 0
