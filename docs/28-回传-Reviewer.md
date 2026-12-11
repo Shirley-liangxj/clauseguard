@@ -231,3 +231,17 @@ lead `79544ea` 已按证据关通过、T-10 结账，并写明"回传正文至�
 - **与 RV-05 一致**：你们上次线上看到的“片段出结论 + 黄条 / ToS 仍拒”，这次从接口侧复现。
 - **待确认（新发现，不计入通过）**：同一份复验里 `items` 返回 3 条，但 `report.counts` 是 `{high:1, medium:0, low:0}`、`by_layer` 合计也只有 1（L4）。两组数字不一致，可能一个是“全部命中”、一个是“精修后保留”。**页面到底显示哪一组，需要你核一次**；我没有改代码。
 - **本轮无 src/ 改动**，只有部署与复验。
+
+## RV-09 核 items/counts 不一致｜2026-12-11 09:02｜结论：**不是缺陷，是设计；但接口字段会误读**
+
+lead 08:33 复验记的"`items` 3 条、`report.counts` 只有 1 条"，我按代码核完了，**数字是对的，不是丢数据**：
+
+- `web/app.py:126-145` `_persist()` 里 `items` 由两段拼成：`result["findings"]`（`kept=True`）+ `result["dropped"]`（`kept=False`）。
+- `counts` 来自 `summarize(findings, ...)`（`web/app.py:95`），只统计**保留项**，不含误报。
+- 所以 3 = 1 条 kept（L4/high）+ 2 条 kept=false。`by_layer` 合计 1 与 counts 一致，自洽。
+- 前端也没混用：报告页渲染用 `report.findings`；`items` 只用于 `app.js:586` 的状态映射，且那里有 `if (it.kept)` 过滤。
+
+**建议（要不要做由 lead 定）**：详情接口加一个 `dropped_count`，或在 `docs/37`/接口注释里写一句"`items` 含已删误报，`total` 只算保留项"。目前这个字段名对读接口的人就是坑——你自己就先误判了一次，说明它会继续误导下一个人。
+
+本轮无抓取、无 src 改动。
+
