@@ -239,10 +239,37 @@ def _seed() -> None:
 @app.on_event("startup")
 def _startup() -> None:
     # 2026-12-11 事故后加：启动先体检，坏库不要带病对外。
-    # 走 quick_check（快，够用）；失败默认拒启，运维确认要抢救时用
-    # CLAUSEGUARD_ALLOW_CORRUPT=1 放行（只做只读导出用，不要再对外提供服务）。
+    # 走 quick_check（只做启动快筛）；失败一律拒启，线上没有"放行"开关。
+    # CLAUSEGUARD_ALLOW_CORRUPT=1 只允许在本机抢救场景用（且必须 CLAUSEGUARD_PUBLIC!=1），
+    # 放行后应用仍是可读写的——所以它不是"只读导出模式"，导出请用
+    # `python scripts/export_db.py --db <备份文件> --out dump.json`（打开方式 mode=ro）。
     _db_health_gate()
     _seed()
+
+
+_RE_LEAKED_PAGE = __import__("re").compile(r"Page \d+ is never used")
+
+
+def only_leaked_pages(check_output: str) -> bool:
+    """quick_check 输出里是否只包含"泄漏的空闲页"这类无害警告。
+
+    真实坏页长这样（2026-12-11 事故原文）：
+      Page 90: btreeInitPage() returns error code 11
+      On tree page 108 cell 0: 2nd reference to page 98
+      Page 49: invalid page number 218103808
+      database disk image is malformed
+    这些一律不许放行。
+    """
+    lines = [ln.strip() for ln in check_output.splitlines() if ln.strip()]
+    if not lines:
+        return False
+    for ln in lines:
+        if ln == "*** in database main ***":
+            continue
+        if _RE_LEAKED_PAGE.match(ln):
+            continue
+        return False
+    return True
 
 
 def _db_health_gate() -> None:
@@ -258,11 +285,20 @@ def _db_health_gate() -> None:
     if res == "ok":
         print("[db] quick_check ok", flush=True)
         return
+    # 只有"泄漏的空闲页"不算坏：integrity_check 对这类页通常仍是 ok，
+    # 真实事故的坏页长这样：btreeInitPage() returns error code 11 / 2nd reference to page /
+    # invalid page number / malformed。2026-12-11 15:17 就是因为把 never used 当坏页，
+    # 误拦了一个实际可用的库，线上又停了一次。
+    if only_leaked_pages(str(res)):
+        print("[db] quick_check 只有泄漏空闲页（无害），继续启动", flush=True)
+        return
     msg = f"[db] quick_check FAILED: {str(res)[:300]}"
     print(msg, flush=True)
-    if _os.environ.get("CLAUSEGUARD_ALLOW_CORRUPT") == "1":
-        print("[db] CLAUSEGUARD_ALLOW_CORRUPT=1，继续启动（只用于抢救）", flush=True)
+    if _os.environ.get("CLAUSEGUARD_ALLOW_CORRUPT") == "1" and _os.environ.get("CLAUSEGUARD_PUBLIC") != "1":
+        print("[db] CLAUSEGUARD_ALLOW_CORRUPT=1（本机抢救），继续启动；线上禁止这样起", flush=True)
         return
+    if _os.environ.get("CLAUSEGUARD_ALLOW_CORRUPT") == "1":
+        raise RuntimeError(msg + "；CLAUSEGUARD_PUBLIC=1 时不允许放行，坏库不得对外提供服务")
     raise RuntimeError(msg + "；拒绝启动。抢救流程见 docs/12「线上库损坏」")
 
 

@@ -15,6 +15,8 @@ import tarfile
 import time
 from pathlib import Path
 
+import re
+
 import paramiko
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,9 +79,16 @@ def main():
         "ls -1t backups/pre-deploy-*.db 2>/dev/null | tail -n +8 | xargs -r rm -f"
     )
     code, out, err = sh(client, backup_cmd)
-    verdict = (out or "").strip().splitlines()[-1] if out else ""
-    print(f"[backup] pre-deploy → {verdict or err}")
-    if verdict != "ok":
+    lines = [ln.strip() for ln in (out or "").splitlines() if ln.strip()]
+    verdict = lines[-1] if lines else ""
+    # 只容忍"泄漏的空闲页"（Page N is never used）：integrity_check 对它仍会先打
+    # "*** in database main ***" 头，2026-12-11 15:23 就是因为把这个头当成坏库、
+    # 部署被自己中止。真实坏页（btreeInitPage / 2nd reference / malformed）一律中止。
+    harmless = lines and all(
+        ln == "*** in database main ***" or re.match(r"Page \d+ is never used", ln) for ln in lines
+    )
+    print(f"[backup] pre-deploy → {verdict or err}" + ("（只有泄漏页，放行）" if harmless and verdict != "ok" else ""))
+    if verdict != "ok" and not harmless:
         print("[abort] 现有库完整性检查不是 ok，先别部署；按 docs/12「线上库损坏」处理")
         client.close()
         raise SystemExit(2)
