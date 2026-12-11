@@ -60,6 +60,21 @@ class BizTermsTest(unittest.TestCase):
         self.assertEqual(qty["value"], "")
         self.assertIn("未写", qty["note"])
 
+    def test_conflicting_renewal_is_flagged_not_guessed(self):
+        # 正文说不续、附件说自动续：不许抢一个答案，必须标冲突（Reviewer P2-3）
+        r = extract("本订单不自动续约。附件：其他服务自动续约 12 个月。")
+        renew = field(r, "renewal")
+        self.assertTrue(renew["conflict"])
+        self.assertIsNone(renew["auto_renew"])
+        self.assertIn("另有", renew["value"])
+        self.assertIn("人工确认", renew["note"])
+
+    def test_double_negative_renewal_is_positive(self):
+        r = extract("任何一方不终止自动续约的，视为续约。")
+        renew = field(r, "renewal")
+        self.assertTrue(renew["auto_renew"])
+        self.assertFalse(renew["conflict"])
+
     def test_scope_refuses_price_judgement(self):
         r = extract(read("order-form-sample.txt"))
         self.assertIn("不做价格高低判断", r["scope"])

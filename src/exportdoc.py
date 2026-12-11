@@ -14,7 +14,7 @@ VERDICT_ZH = {
     "caution": "可以签署，留意中风险条款",
     "negotiate": "先谈判再签署",
     "reject": "不建议按本文签署",
-    "insufficient": "材料不足，无法判断",
+    "insufficient": "未出签署结论",
 }
 SEVERITY_ZH = {"high": "高", "medium": "中", "low": "低"}
 
@@ -57,7 +57,10 @@ def build_docx(review: dict, user: dict) -> bytes:
     t.style = "Light Grid Accent 1"
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     t.cell(0, 0).text = "签署结论"
-    t.cell(0, 1).text = VERDICT_ZH.get(verdict.get("code", ""), "—") + f"　（风险分 {review.get('risk_score', 0)}/100）"
+    # 单一来源：report.verdict.label 由 verdict.py 给（ToS 会和这里不同），
+    # 只有老数据没有 label 时才回落到映射表。
+    _label = (verdict.get("label") or "").strip() or VERDICT_ZH.get(verdict.get("code", ""), "—")
+    t.cell(0, 1).text = _label + f"　（风险分 {review.get('risk_score', 0)}/100）"
     t.cell(1, 0).text = "命中条款"
     t.cell(1, 1).text = (
         f"共 {review.get('total', 0)} 条：高 {review.get('high', 0)} / 中 {review.get('mid', 0)} / 低 {review.get('low', 0)}"

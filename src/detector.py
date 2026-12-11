@@ -124,9 +124,13 @@ def _extract_context(text: str, span: tuple[int, int], limit: int = 700) -> str:
 # R01 的整句级否定：「除非提前30日书面通知，否则本协议不自动续约」
 # 这句话里有「除非提前」信号，但结论恰恰是"不自动续约"，规则不该报。
 _R01_NEG_CLAUSE = re.compile(
-    r"(?:不|无|非|不再|无需|取消|终止)(?:再)?\s*自动\s*(?:续约|续订|延期|展期)"
+    r"(?:不|无|非|不再|无需)(?:再)?\s*自动\s*(?:续约|续订|延期|展期)"
     r"|无需(?:主动)?退订|不需(?:要)?退订|取消(?:自动)?续约"
 )
+
+# 双重否定：「任何一方不终止自动续约的，视为续约」= 到期会自动续，反而是风险。
+# 先认这种句式，再谈否定，否则会被"不"字一刀切掉。
+_R01_POS_OVERRIDE = re.compile(r"[不未]\s*(?:终止|取消|解除)\s*(?:自动)?\s*(?:续约|续订)")
 
 
 def _sentence_at(text: str, pos: int) -> tuple[int, int]:
@@ -140,17 +144,22 @@ def _sentence_at(text: str, pos: int) -> tuple[int, int]:
 
 
 def _r01_matches(text: str, matches: list[tuple[str, int, int]]) -> list[tuple[str, int, int]]:
-    """R01 专用：去掉被"不"否定的信号，并在**同一句**内再兜一次。
+    """R01 专用：同句内判否定，且先处理"不终止自动续约"这种双重否定。
 
-    2026-12-11 修：原来用 ±200 字窗口，会跨句把后面的肯定句一起压掉
-    （"本订单不自动续约。附件：其他服务自动续约 12 个月。" 整条消失）。
-    改为只看命中所在的这一句：同句有"不自动续约/取消自动续约"才丢这一条匹配。
+    2026-12-11 三修：
+    - 原 ±200 字窗口会跨句压掉肯定句 → 改 `_sentence_at()` 同句；
+    - 再加"不终止/未取消 + 自动续约"的正向豁免，否则双重否定被误杀。
     """
-    kept = [m for m in matches if not _negated(text, m[1])]
     out = []
-    for m in kept:
+    for m in matches:
         lo, hi = _sentence_at(text, m[1])
-        if _R01_NEG_CLAUSE.search(text[lo:hi]):
+        sentence = text[lo:hi]
+        if _R01_POS_OVERRIDE.search(sentence):
+            out.append(m)          # 双重否定 = 实际上是自动续约，照报
+            continue
+        if _negated(text, m[1]):
+            continue
+        if _R01_NEG_CLAUSE.search(sentence):
             continue
         out.append(m)
     return out

@@ -103,7 +103,7 @@ _ZH = {
     "negotiate": "有保留签署",
     "caution": "风险可控",
     "pass": "风险较低",
-    "insufficient": "无法给出签署结论",
+    "insufficient": "未出签署结论",
 }
 
 

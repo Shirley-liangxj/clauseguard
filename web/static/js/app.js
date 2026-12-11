@@ -15,7 +15,7 @@ const VERDICT = {
   caution:      { label: '风险可控，可签署', desc: '无高风险项，但中风险条款建议留存清单、续约时一并谈', cls: 'tag-low' },
   negotiate:    { label: '有保留签署', desc: '先拿到供应商对高风险条款的书面让步，再签', cls: 'tag-mid' },
   reject:       { label: '不建议按现文本签署', desc: '核心条款严重偏向供应商，先书面谈判，谈不动则暂缓采购', cls: 'tag-high' },
-  insufficient: { label: '无法给出签署结论', desc: '上传的不是采购主协议（客户协议/MSA），先补齐文档', cls: 'tag-neutral' }
+  insufficient: { label: '未出签署结论', desc: '上传的不是采购主协议（客户协议/MSA），先补齐文档', cls: 'tag-neutral' }
 };
 const SEV = { high: '高', medium: '中', low: '低' };
 const SEVCLS = { high: 'high', medium: 'mid', low: 'low' };
@@ -570,8 +570,10 @@ function onePagerHTML(rep) {
   const v = rep.verdict || {};
   // 五个真实 code：漏 pass/caution 会把"可以签"显示成"材料不足"（Reviewer 13:43 P0）
   const light = { pass: 'green', caution: 'green', negotiate: 'amber', reject: 'red', insufficient: 'grey' }[v.code] || 'grey';
-  const verdictText = { pass: '绿 · 可以签', caution: '绿 · 可以签，但请留意中风险',
-    negotiate: '黄 · 先谈再签', reject: '红 · 不建议按现文本签', insufficient: '灰 · 材料不足' }[v.code] || '灰 · 材料不足';
+  // 文案以服务端 report.verdict.label 为准（ToS / 订单表 / DPA 各有自己的说法），
+  // 前端映射只在老数据没有 label 时兜底。
+  const verdictText = (v.label || '').trim() || ({ pass: '绿 · 可以签', caution: '绿 · 可以签，但请留意中风险',
+    negotiate: '黄 · 先谈再签', reject: '红 · 不建议按现文本签', insufficient: '灰 · 未出签署结论' }[v.code] || '灰 · 未出签署结论');
   const miss = (rep.completeness || []).filter(c => c.status === 'missing')
     .map(c => ({ sev: c.severity || 'medium', clause: '全文', quote: c.evidence || '全文未找到对应条款',
                  sug: c.advice || '', why: c.why || '采购方基线要求' }));
@@ -584,8 +586,10 @@ function onePagerHTML(rep) {
   const show = all.slice(0, 5);
   const lightText = verdictText;
   const head = light === 'grey'
-    ? (show.length ? `灰 · 材料不足，以下 ${show.length} 条可先改（补齐材料后再定结论）` : '灰 · 材料不足，没有可判断的条款')
-    : lightText + (show.length ? `，${show.length} 条先改` : '，没有必须改的条款');
+    ? (show.length
+        ? `${verdictText}，以下 ${show.length} 条风险供核对` + (v.code === 'insufficient' && rep.doc_type !== 'user-tos' ? '（补齐材料后再定结论）' : '')
+        : `${verdictText}，未扫到风险条款`)
+    : verdictText + (show.length ? `，${show.length} 条先改` : '，没有必须改的条款');
   const rows = show.map(it => `<tr>
       <td class="op-loc">${esc(it.clause)}</td>
       <td class="op-q">${esc(it.quote)}</td>
@@ -817,7 +821,7 @@ async function renderReview(id, shareToken = null) {
           <tr class="muted" style="font-size:12px"><th style="text-align:left;padding:6px 8px">要素</th><th style="text-align:left;padding:6px 8px">是否约定</th><th style="text-align:left;padding:6px 8px">原文 / 提示</th></tr>
           ${rep.business_terms.items.map(it => `<tr style="border-top:1px solid #EFEAE2">
             <td style="padding:7px 8px;font-weight:600">${esc(it.name)}</td>
-            <td style="padding:7px 8px;color:${it.found ? (it.auto_renew === false ? '#B4552A' : '#2E7D4F') : '#B4552A'}">${it.found ? (it.auto_renew === false ? '明确不自动续' : (it.auto_renew === true ? '自动续约' : '已约定')) : '未约定'}</td>
+            <td style="padding:7px 8px;color:${it.found ? (it.conflict || it.auto_renew === false ? '#B4552A' : '#2E7D4F') : '#B4552A'}">${it.found ? (it.conflict ? '两处相反' : (it.auto_renew === false ? '明确不自动续' : (it.auto_renew === true ? '自动续约' : '已约定'))) : '未约定'}</td>
             <td style="padding:7px 8px;color:${it.found ? '#1A1A1A' : '#8A8378'}">${esc(it.value || it.note)}</td></tr>`).join('')}
         </table>
         <div class="muted" style="font-size:12px;margin-top:10px">${esc(rep.business_terms.scope)}</div>

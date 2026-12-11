@@ -23,7 +23,7 @@ _WEIGHT = {"high": 15, "medium": 6, "low": 2}
 _VERDICT = {
     "insufficient": {
         "code": "insufficient",
-        "label": "无法给出签署结论",
+        "label": "未出签署结论",
         "advice": "上传的不是采购主协议（客户协议/MSA），先补齐文档再判断能不能签；"
                   "下面的结果是这份文档自身的条款画像。",
     },

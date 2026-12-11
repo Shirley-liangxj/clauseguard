@@ -82,5 +82,13 @@ class R01NegationTest(unittest.TestCase):
         ids = self._ids("本订单不自动续约。附件：其他服务自动续约 12 个月。")
         self.assertIn("R01", ids)
 
+
+    def test_double_negative_is_auto_renew(self):
+        # "不终止自动续约" = 到期自动续，反而是风险，不能当否定词杀掉
+        self.assertIn("R01", self._ids("任何一方不终止自动续约的，视为续约。"))
+
+    def test_unless_clause_with_negation_is_not_a_finding(self):
+        self.assertNotIn("R01", self._ids("除非提前30日通知，否则本协议不自动续约。"))
+
     def test_positive_auto_renew_still_reported(self):
         self.assertIn("R01", self._ids("本协议自动续约 12 个月。"))

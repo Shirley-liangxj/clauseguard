@@ -137,6 +137,9 @@ def connect() -> Iterator[sqlite3.Connection]:
     # 护栏 A（用户 2026-12-11 批准）：WAL 下默认 synchronous=NORMAL，
     # 掉电/被 kill 时可能丢最后几个事务；线上出现过"写入后记录消失"，改成 FULL。
     conn.execute("PRAGMA synchronous=FULL")
+    # 2026-12-11 线上库损坏（database disk image is malformed，47/55 条审查抢救回来）后加：
+    # 多线程写同一库时默认 0 等待会直接抛 "database is locked"，不会自动重试。
+    conn.execute("PRAGMA busy_timeout=5000")
     try:
         yield conn
         conn.commit()
