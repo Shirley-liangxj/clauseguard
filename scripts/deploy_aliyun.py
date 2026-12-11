@@ -30,6 +30,10 @@ EXCLUDE = {
     "docs/09-", "docs/12-", "docs/13-",
     # 本地库含 users.pw_hash 与全部合同原文；临时目录是草稿与测试产物
     "data/clauseguard.db", "data/tmp", ".env", "config.local.json",
+    # 2026-12-11 事故机制（Reviewer 定位）：旧规则只排 `data/clauseguard.db`，
+    # `-wal`/`-shm` 这两个 sidecar 没排，部署时被解包覆盖到生产库旁边；
+    # SQLite 下次打开会按旧 WAL 的帧回放 → btree 页损坏。统一用前缀排除。
+    "data/backups", "data/health.log", "data/DB_BROKEN",
 }
 # 抓取脚本与登录态一律不上服务器：它们含浏览器 Cookie，属于本地隐私数据
 EXCLUDE_FILE_PREFIX = ("xhs_", "fetch.mjs", "links.mjs", ".xhs-state.json")
@@ -40,6 +44,8 @@ def pack() -> bytes:
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for p in ROOT.rglob("*"):
             rel = p.relative_to(ROOT).as_posix()
+            if rel.startswith("data/clauseguard.db"):  # 主库及其 -wal/-shm/-journal
+                continue
             if any(rel == e or rel.startswith(e + "/") for e in EXCLUDE):
                 continue
             if p.name.startswith(EXCLUDE_FILE_PREFIX) or rel in EXCLUDE_FILE_PREFIX:
