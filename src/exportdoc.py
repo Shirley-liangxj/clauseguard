@@ -71,9 +71,10 @@ def build_docx(review: dict, user: dict) -> bytes:
     # 条款明细
     doc.add_heading("二、条款明细", level=1)
     items = [f for f in report.get("findings", [])]
-    table = doc.add_table(rows=1, cols=6)
-    table.style = "Light Grid Accent 1"
     hdr = ["规则", "层级", "等级", "定位", "原文（节选）", "建议方向"]
+    # 列数必须跟表头一起走：加一列却忘了改 cols，线上就是 500（12:44 踩过）
+    table = doc.add_table(rows=1, cols=len(hdr))
+    table.style = "Light Grid Accent 1"
     for i, h in enumerate(hdr):
         cell = table.rows[0].cells[i]
         cell.text = h

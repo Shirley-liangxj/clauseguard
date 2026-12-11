@@ -313,6 +313,17 @@ class ReportPageDisclaimerTest(unittest.TestCase):
         self.assertIn("不构成法律意见", js)
         self.assertIn("rep.disclaimer", js)
 
+    def test_export_has_six_columns(self):
+        """加「定位」列时表头和列数必须一致，否则 Word 导出 500（线上 12:44 事故）。"""
+        from docx import Document
+        import io
+        rid = client.post("/api/reviews", json={"sample_id": AGREEMENT, "refine": False}).json()["id"]
+        r = client.get(f"/api/reviews/{rid}/export.docx")
+        self.assertEqual(r.status_code, 200)
+        doc = Document(io.BytesIO(r.content))
+        widths = [len(t.columns) for t in doc.tables]
+        self.assertIn(6, widths, f"条款明细表应有 6 列（定位列），实际各表列数={widths}")
+
 
 if __name__ == "__main__":
     unittest.main()
