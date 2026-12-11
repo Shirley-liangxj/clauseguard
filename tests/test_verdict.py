@@ -73,11 +73,13 @@ class DocTypeGateTest(unittest.TestCase):
         self.assertEqual(v["verdict"]["code"], "reject")
 
     def test_non_agreement_becomes_insufficient(self):
+        """SLA 这类既非主协议、也没有独立审查清单的，仍给"信息不足"。
+        DPA 与订单表已各自走独立分支（P-02 / P-03），不在本测试范围。"""
         """ToS/DPA/SLA 这类**已识别**的非主协议，即便命中一堆高风险，也不能给签署建议。
 
         `unknown` 不在此列：它是"没认出来"而不是"认出来不是合同"，按 P-02 改为照常出结论
         （见 TestUnknownDocType）。"""
-        for t in ("user-tos", "sla", "order-form"):
+        for t in ("user-tos", "sla"):
             v = summarize([_f(f"R0{i}", "high") for i in (1, 2, 3)], doc_type=t)
             self.assertEqual(v["verdict"]["code"], "insufficient", t)
 
@@ -167,6 +169,13 @@ class TestUnknownDocType(unittest.TestCase):
     def test_user_tos_still_insufficient(self):
         v = summarize([_f(f"R0{i}", "high") for i in (1, 2, 3)], "user-tos")
         self.assertEqual(v["verdict"]["code"], "insufficient")
+
+    def test_order_form_gets_business_verdict(self):
+        # P-03：订单表按商务条款给结论，并在建议里写明"不单独审"
+        v = summarize([_f("R01", "high")], "order-form")
+        self.assertEqual(v["verdict"]["code"], "negotiate")
+        self.assertIn("订单表只审商务条款", v["verdict"]["advice"])
+        self.assertEqual(summarize([], "order-form")["verdict"]["code"], "caution")
 
     def test_dpa_gets_data_clause_verdict(self):
         # P-02：DPA 有数据条款就按条数给结论，不再一律"信息不足"

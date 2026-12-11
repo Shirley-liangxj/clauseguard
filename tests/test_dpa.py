@@ -59,8 +59,7 @@ class DpaChecklistTest(unittest.TestCase):
         self.assertTrue(any(i["rule_id"].startswith("R19") for i in items))
 
 
-if __name__ == "__main__":
-    unittest.main()
+
 
 
 class DpaReportWiringTest(unittest.TestCase):
@@ -94,3 +93,7 @@ class DpaReportWiringTest(unittest.TestCase):
         # ToS 仍走"不适用"分支：清单只有一条 not_applicable，不套 DPA 六项
         self.assertEqual(len(rep["completeness"]), 1)
         self.assertEqual(rep["completeness"][0]["status"], "not_applicable")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -152,3 +152,33 @@ P-02 先停，按上面 P0 + 2 个 P1 一个 patch 修完；重跑 169+，补 `p
 - `test_non_agreement_becomes_insufficient`：循环只留 `user-tos`/`sla`/`order-form`，docstring 去掉 DPA；
 - `test_dpa_still_insufficient` → `test_dpa_gets_data_clause_verdict`：1 条 high→`negotiate`，空→`caution`（永不 `pass`），3 条 high→`reject`；
 - `src/verdict.py` 的 `elif` 注释仍写“DPA/SLA/Order Form 等”，去掉 DPA；`tests/test_dpa.py` 中间那个 `if __name__ == "__main__"` 挪到文件末尾（否则单跑该文件会漏掉后面的接线测试）。
+
+---
+
+## P-02 验收（Reviewer，2026-12-11 13:56）
+
+- 对象：`eca5f07`（P-02 DPA 接线）；提交说明 `179 tests`。当前工作树另有**未提交**的 P-03 订单表改动，全量 `180 tests OK`；P-02 路径本身未变。
+- **结论：通过**。P-01 在 `eca5f07` 无回归（zoom/asana 与 P-01 用例不变）。下面 2 条口径需修正，不阻断 P-02。
+- DPA 清单、标题、单位、UI 提示均已落地；ToS/订单仍只有一条 `not_applicable`，未套 DPA 六项。
+
+| 验收项 | 结果 | 证据 |
+|---|---|---|
+| 1. DPA 走六项清单 | ✅ | `dpa-sample`：`D-1..D-5 present`、`D-6 missing`；Markdown 有「## DPA 数据条款核查」「数据条款 5/6 项已覆盖」。 |
+| 2. 不再提示“请补充 DPA” | ✅ | `doc_type.warning` 已改为“已按数据条款清单审查；价格、续期、SLA 请另行审查《客户协议/MSA》”。 |
+| 3. DPA 不再一律 insufficient | ✅ | `verdict=reject`；`src/verdict.py` 的 dpa 分支按条数出结论，`pass→caution`，永不出现“风险较低”。 |
+| 4. 测试 | ✅ | 提交 179；当前 180（含未提交 P-03）。`tests/test_dpa.py` 覆盖清单/缺项/not_applicable/ToS 不适用/报告接线。 |
+
+### 必须修正的 2 条口径
+
+1. **reject 的来源说错了。** lead 写“D-6 缺失 → high → 被完整性门控上调”，实测不是：`dpa-sample` 已有 3 条高风险命中（`R09`/`R11`/`R15`），`counts.high=3`，`reject` 是 3 高按条数判出来的；`D-6` 的 `completeness_high=1` 只追加 advice。门控对 1 项 high 的 floor 是 `negotiate`，不会单独把 1 项 D-6 抬成 reject。**结论：reject 保留，不要改成 caution 封顶**——3 条高风险 + 缺 D-6，reject 是对的；但别再把它归因给 D-6。
+2. **两处注释/文档还带旧口径。** `src/verdict.py` 的 `elif` 注释仍写“DPA/SLA/Order Form 等”，`test_non_agreement_becomes_insufficient` 的 docstring 仍写“ToS/DPA/SLA”；DPA 已走独立分支，这两处应去掉 DPA。`docs/37` §0.0 的“dpa 灰/4”也要改成“P-02 后 dpa 红/4（3 高 + D-6 缺失）”。
+
+### P-03 意见（订单表）
+
+同意“订单表不单独审、只报商务项”，但建议把口径再收窄：
+
+- **价格/数量**只报“有/无 + 需与报价单核对”，不做高低判断——没有市场基准，写“价格偏高/偏低”就是新造结论。
+- **期限/续约/通知期**是真实风险项，保留 `R01`/`R02`，不要因为“商务项”就放过自动续约。
+- 验收/交付/责任/解除权不在订单表判 `missing`；主协议完整性区只能给一条 `not_applicable`，不能出现 `0/5`。
+- 订单表 verdict 永不出 `pass`（最多 `caution`/`negotiate`），advice 必须含“主协议请另行审查”；用 3 份 fixture（含 auto-renew/notice）钉住。
+- 不要把 P-03 和 P-02 混在一个 commit；当前工作树里的 `order-form` 改动先单独提交、单独验收。

@@ -96,8 +96,22 @@ def summarize(findings: list[dict], doc_type: str | None = None) -> dict:
         v = _verdict_by_counts(counts)
         if v["code"] == "pass":
             v = _VERDICT["caution"]
+    elif doc_type == "order-form":
+        # P-03：订单表只承载商务要素（价格/数量/期限/续约），
+        # 拿主协议那套判它一定"缺必备条款"。所以只就商务条款给结论，
+        # 并明确说明"不单独审"——不能既说缺、又不给结论。
+        v = dict(_verdict_by_counts(counts))
+        # 护栏（Reviewer 13:57）：①价格/数量只说"有没有"，不做高低判断
+        # （没有市场基准，说"偏高"就是新造结论）；②期限/续约/通知期是真风险，R01/R02 照常报；
+        # ③验收/送达/解除权不在本表判缺失；④永不出 pass。
+        v["advice"] = ("订单表只审商务条款：价格/数量只报是否约定（是否偏高需与报价单核对），"
+                       "期限/续约/通知期按风险条款报；验收、送达、解除权在主协议里约定，"
+                       "本表不判定——主协议请另行审查。" + v["advice"])
+        if v["code"] == "pass":
+            v = dict(_VERDICT["caution"], advice=v["advice"])
     elif doc_type is not None and doc_type not in ("customer-agreement", "unknown"):
-        # 已知的其它非主协议（DPA/SLA/Order Form 等）：仍然"信息不足"
+        # 已知的其它非主协议（SLA 等）：仍然"信息不足"
+        # （DPA 与订单表已各自走上面的独立分支，不再落到这里）
         v = _VERDICT["insufficient"]
     elif doc_type == "unknown" and findings:
         # 类型未识别（多半是粘了片段、没有抬头）：不能因为猜不出类型就把结果吞掉。

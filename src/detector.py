@@ -33,11 +33,28 @@ def _signal_regex(signal: str) -> re.Pattern:
     return re.compile(".*?".join(re.escape(p) for p in parts), re.IGNORECASE)
 
 
+_NEG_PREFIX = ("不", "无", "未", "非", "禁止", "无需")
+_NEG_WINDOW = 3   # 信号前多少字内出现否定词就不算命中
+
+
+def _negated(text: str, start: int) -> bool:
+    """信号前紧跟否定词时不算命中。
+
+    「不自动续约」「无需提前通知」这类句子，字面上含「自动续约」，
+    但意思正好相反——不处理就会把"对我方有利的约定"报成风险
+    （P-03 订单表 fixture 现场踩到：写了"不自动续约"仍报 R01）。
+    """
+    head = text[max(0, start - _NEG_WINDOW):start]
+    return any(n in head for n in _NEG_PREFIX)
+
+
 def _all_matches(text: str, signals) -> list[tuple[str, int, int]]:
     """返回每个信号的【所有】命中 (signal, start, end)。"""
     out = []
     for s in signals:
         for m in _signal_regex(s).finditer(text):
+            if _negated(text, m.start()):
+                continue
             out.append((s, m.start(), m.end()))
     return out
 
