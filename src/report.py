@@ -4,6 +4,8 @@
   L1 一页摘要 —— 能不能签 / 风险分 / 三个必谈条款 / 缺失文档告警；
   L2 条款明细 —— 按 L1–L4 分层组织，含原文引用、风险等级、建议改写方向。
 """
+from .completeness import check as check_completeness
+from .completeness import summary as completeness_summary
 from .rules import SEVERITY_ORDER
 from .doc_type import DocType
 from .taxonomy import LAYERS, layer_name, subclass_name, doc_type_zh
@@ -15,10 +17,21 @@ _SEV_ICON = {"high": "🔴", "medium": "🟠", "low": "🟡"}
 # 免责声明只写一份，markdown / JSON / 界面都引用它——三处各写一遍必然漂（报告页曾经就没有）。
 DISCLAIMER = "本报告为条款初筛结果，不构成法律意见；签署前请由执业律师复核。"
 
+# 数据处理与立场：对外必须和实际实现一致（改代码同步改这里，见 docs/14 §1.3）
+STANCE = "本工具站在采购方（买方）一侧，不中立：结论是「这条对我方不利」。"
+DATA_POLICY = [
+    "原文保存在部署机 SQLite（明文，未加密），用于你自己的记录与导出。",
+    "启用模型复核时只发送命中的候选条款片段（每条≤700 字，通常≤8 条），不发送整份合同。",
+    "关闭模型复核或没有 Key 时全程离线，文本不出本机。",
+    "删除审查记录会同时删除原文、条款明细与分享链接；无「只删原文留统计」选项。",
+    "无等保/SOC2/ISO 27001 资质，未做渗透测试；含商业秘密的合同不建议上传公网实例。",
+]
+
 
 def render_markdown(text, findings: list[dict], doctype: DocType,
                     source: str = "") -> str:
     s = summarize(findings, doctype.type)
+    comp, comp_sum = _completeness(text, doctype)
     lines = ["# 合同审查报告", ""]
     if source:
         lines += [f"**来源文件**：{source}", ""]
@@ -59,6 +72,19 @@ def render_markdown(text, findings: list[dict], doctype: DocType,
         lines += ["  " + "、".join(f"{f['rule_id']} {f['name']}"
                                    for f in s["must_talk"]), ""]
 
+    # ---- 完整性核查（与风险扫描分开：这是「本该有的在不在」） ----
+    if comp:
+        lines += ["## 完整性核查", "",
+                  f"必备条款 {comp_sum['required_present']}/{comp_sum['required_total']} 类已覆盖，"
+                  f"问题 {comp_sum['risk_count']} 项（其中高 {comp_sum['high_risk_count']} 项）。", ""]
+        lines += ["| 状态 | 项目 | 说明 |", "|---|---|---|"]
+        for it in comp:
+            note = it["why"] if it["status"] != "present" else ""
+            ev = f"（{it['evidence']}）" if it.get("evidence") and it["status"] != "present" else ""
+            lines += [f"| {_COMP_ICON.get(it['status'], '?')} | {it['rule_id']} {it['name']} | {note}{ev} |"]
+        lines += ["", "> 完整性核查不计入上面的风险分与命中数，"
+                      "它是另一条判据：风险条款扫到几条，与「合同该有的条款有没有」是两件事。", ""]
+
     # ---- L2 分层明细 ----
     lines += ["## 条款明细（按层）", ""]
     if not findings:
@@ -80,14 +106,34 @@ def render_markdown(text, findings: list[dict], doctype: DocType,
                 "",
             ]
 
-    lines += ["---", "",
+    lines += ["## 数据处理与立场", "",
+              f"- **立场**：{STANCE}",
+              "- **数据**：" ]
+    lines += [f"  {i}. {t}" for i, t in enumerate(DATA_POLICY, 1)]
+    lines += ["", "---", "",
               DISCLAIMER, ""]
     return "\n".join(lines)
+
+
+_COMP_ICON = {"present": "✓", "missing": "✗", "asymmetric": "⚠", "mismatch": "⚠"}
+
+
+def _completeness(text: str, doctype: DocType):
+    """完整性核查只对采购主协议有意义。
+
+    供应商用户条款（user-tos）里本来就不会有"验收标准/送达地址/我方解除权"，
+    对它跑 R19 只会产出一屏噪音——那类文档的结论本来就是 insufficient。
+    """
+    if not text or doctype.type == "user-tos":
+        return [], {}
+    items = check_completeness(text, doctype.type)
+    return items, completeness_summary(items)
 
 
 def render_json(text, findings: list[dict], doctype: DocType,
                 source: str = "") -> dict:
     s = summarize(findings, doctype.type)
+    comp, comp_sum = _completeness(text, doctype)
     for f in findings:
         f.setdefault("layer_name", layer_name(f["layer"]))
         f.setdefault("subclass_name", subclass_name(f["subclass"]))
@@ -103,5 +149,9 @@ def render_json(text, findings: list[dict], doctype: DocType,
         "top3": [f["rule_id"] for f in s["top3"]],
         "must_talk": [f["rule_id"] for f in s["must_talk"]],
         "disclaimer": DISCLAIMER,
+        "stance": STANCE,
+        "data_policy": DATA_POLICY,
         "findings": findings,
+        "completeness": comp,
+        "completeness_summary": comp_sum,
     }
