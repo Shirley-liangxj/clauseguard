@@ -130,3 +130,28 @@ def by_layer(findings: list[dict]) -> list[dict]:
             "total": len(group),
         })
     return out
+
+_RANK = {"pass": 0, "caution": 1, "negotiate": 2, "reject": 3}
+
+_NOTE = ("另：完整性核查发现 {n} 项高风险（必备条款缺失 / 解除权单向 / 金额大小写不一致），"
+         "先补齐或书面谈定再签——上面的风险分只统计了 R01–R18 的风险条款，不含这一类。")
+
+
+def apply_completeness_gate(verdict: dict, high_count: int) -> dict:
+    """完整性核查有高风险项时，把「可签」结论压下来。
+
+    为什么不在 summarize 里做：风险分只由 R01–R18 命中决定（不改口径），
+    而「该有的条款没有」「金额自相矛盾」不是风险条款，是**能不能签**的问题。
+    所以要压的是结论，不是分数。insufficient 不压（本来就不可签）。
+    """
+    cur = (verdict or {}).get("code")
+    if not high_count or cur not in _RANK:
+        return verdict
+    floor = "reject" if high_count >= 2 else "negotiate"
+    if _RANK[cur] >= _RANK[floor]:
+        return verdict
+    out = dict(_VERDICT[floor])
+    out["advice"] = out["advice"] + _NOTE.format(n=high_count)
+    out["gated_by"] = "completeness"
+    out["previous_code"] = cur
+    return out

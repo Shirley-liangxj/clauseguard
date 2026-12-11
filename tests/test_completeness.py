@@ -177,5 +177,60 @@ class TestRealFixtures(unittest.TestCase):
         self.assertEqual(s["risk_count"], 0)                 # 也不当成风险
 
 
+class TerminationWordingTest(unittest.TestCase):
+    """R20 不能只认「供应商有权终止」一种写法（这是漏报，不是误报）。"""
+
+    def test_both_sides_yi_fang(self):
+        t = "甲方有权提前三十日书面通知终止本协议；乙方有权提前十五日通知终止。"
+        r20 = [i for i in check(t) if i["rule_id"] == "R20"]
+        self.assertTrue(r20 and r20[0]["status"] == "present", r20)
+
+    def test_supplier_only_is_flagged(self):
+        t = "乙方有权提前十五日通知暂停或终止服务，无需承担违约责任。"
+        r20 = [i for i in check(t) if i["rule_id"] == "R20"]
+        self.assertTrue(r20 and r20[0]["status"] == "asymmetric", r20)
+
+    def test_buyer_only_is_not_flagged(self):
+        """只给买方留解除权，不算对买方不利。"""
+        t = "甲方有权提前三十日书面通知终止本协议，乙方不得单方终止。"
+        r20 = [i for i in check(t) if i["rule_id"] == "R20"]
+        self.assertFalse([i for i in r20 if i["status"] == "asymmetric"], r20)
+
+
+class VerdictGateTest(unittest.TestCase):
+    """完整性高危必须压结论，但不许动风险分。"""
+
+    def test_gate_one_high(self):
+        from src.verdict import apply_completeness_gate
+        v = apply_completeness_gate({"code": "pass", "label": "x", "advice": "y"}, 1)
+        self.assertEqual(v["code"], "negotiate")
+        self.assertEqual(v["gated_by"], "completeness")
+        self.assertIn("不含这一类", v["advice"])
+
+    def test_gate_two_high(self):
+        from src.verdict import apply_completeness_gate
+        self.assertEqual(apply_completeness_gate({"code": "pass"}, 2)["code"], "reject")
+
+    def test_gate_never_softens(self):
+        from src.verdict import apply_completeness_gate
+        self.assertEqual(apply_completeness_gate({"code": "reject"}, 1)["code"], "reject")
+        self.assertEqual(apply_completeness_gate({"code": "caution"}, 0)["code"], "caution")
+
+    def test_insufficient_not_gated(self):
+        from src.verdict import apply_completeness_gate
+        v = apply_completeness_gate({"code": "insufficient"}, 3)
+        self.assertEqual(v["code"], "insufficient")
+
+    def test_render_json_keeps_risk_score(self):
+        """结论被压了，风险分仍是 R01–R18 的原值（对外数字口径不变）。"""
+        from src.doc_type import classify
+        from src.report import render_json
+        t = "软件采购合同\n甲方有权提前三十日书面通知终止本协议；乙方有权提前十五日通知终止。\n本合同总价为人民币壹拾万元整（¥120,000.00）。"
+        r = render_json(t, [], classify(t))
+        self.assertEqual(r["risk_score"], 0)
+        self.assertEqual(r["verdict"]["code"], "negotiate")
+        self.assertEqual(r["verdict"]["gated_by"], "completeness")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -128,8 +128,19 @@ def _completeness(text: str, doctype: DocType):
     """
     if not text:
         return [], {}
-    # 不在这里静默跳过：ToS/DPA 由 completeness 自己给 not_applicable 说明，
-    # 否则报告上会出现「完整性核查 0/0」这种看不出所以然的空块（A-1c）。
+    # 只有采购主协议（customer-agreement）才适用这份"五类必备"清单。
+    # ToS/DPA/订单/没抬头：给一条 not_applicable，不静默跳过——
+    # 否则报告上会出现「完整性核查 0/0」这种看不出所以然的空块。
+    if doctype.type != "customer-agreement":
+        return [{
+            "rule_id": "—", "name": "本次不做完整性核查", "status": "not_applicable",
+            "severity": "low",
+            "why": f"当前文档被判为 {doctype.type}，不是采购主协议；"
+                   "必备条款清单（验收/送达/开票/解除权/附件效力）只对采购主协议适用。",
+            "advice": "上传《客户协议 / MSA》后再看这一节。",
+            "evidence": "",
+        }], {"required_total": 0, "required_present": 0, "risk_count": 0,
+             "high_risk_count": 0, "applicable": False, "unsupported": ""}
     items = check_completeness(text, doctype.type)
     return items, completeness_summary(items)
 

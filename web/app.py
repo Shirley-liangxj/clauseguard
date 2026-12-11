@@ -34,7 +34,7 @@ from src.taxonomy import (                                   # noqa: E402
     LAYERS, SUBCLASSES, doc_type_zh, layer_name, subclass_name,
 )
 
-from src.verdict import MUST_TALK, _VERDICT as VERDICT_LABELS, summarize  # noqa: E402
+from src.verdict import MUST_TALK, _VERDICT as VERDICT_LABELS, apply_completeness_gate, summarize  # noqa: E402
 
 RAW_DIR = ROOT / "data" / "contracts" / "raw"
 REPORT_DIR = ROOT / "data" / "reports"
@@ -107,9 +107,11 @@ def _review(text: str, refine: bool, source: str = "") -> dict:
         d["subclass_name"] = subclass_name(d.get("subclass", ""))
         d["reason"] = d.get("reason") or "模型判定为误报"
 
+    # verdict 用 payload 里那份（已被完整性核查压过），不能再拿 summary 的覆盖：
+    # 否则「金额大小写不一致」的合同在这里又被写成「风险较低，可签」。
     return {
         **payload, "ok": True, "source": source,
-        "verdict": summary["verdict"], "counts": summary["counts"],
+        "verdict": payload["verdict"], "counts": summary["counts"],
         "total": summary["total"], "risk_score": summary["risk_score"],
         "by_layer": summary["by_layer"], "top3": [f["rule_id"] for f in summary["top3"]],
         "before_count": len(candidates),
@@ -158,9 +160,13 @@ def _apply_playbook(result: dict, text: str, user_id: str) -> dict:
         f["market"] = RULES_BY_ID.get(f["rule_id"], {}).get("market", "")
 
     summary = summarize(findings, result.get("doc_type", ""))
+    # Playbook 裁剪后重算结论，但完整性高危项仍在（它与 R01–R18 是两条判据），
+    # 必须重新压一次，否则客户关掉几个细项就把「金额不一致」抹成「可签」。
+    gated = apply_completeness_gate(
+        summary["verdict"], (result.get("completeness_summary") or {}).get("high_risk_count", 0))
     result.update({
         "findings": findings, "total": summary["total"], "counts": summary["counts"],
-        "verdict": summary["verdict"], "risk_score": summary["risk_score"],
+        "verdict": gated, "risk_score": summary["risk_score"],
         "by_layer": summary["by_layer"], "top3": [f["rule_id"] for f in summary["top3"]],
         "playbook": {"disabled": len(disabled), "custom": len(customs),
                      "removed": len(result.get("findings", [])) - len(findings) + len(customs)},
