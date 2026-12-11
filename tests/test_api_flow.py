@@ -106,6 +106,26 @@ class ApiFlowTest(unittest.TestCase):
         self.assertEqual(got["id"], rid)
         self.assertEqual(len([i for i in got["items"]]), len(res["findings"]))
 
+    def test_get_returns_same_shape_as_post(self):
+        """T-13：GET 与 POST 的 result 形状必须同名同义，且 report 带 dropped_count。"""
+        r = client.post("/api/reviews", json={"sample_id": AGREEMENT, "refine": False})
+        self.assertEqual(r.status_code, 200, r.text)
+        created = r.json()
+        rid, posted = created["id"], created["result"]
+
+        got = client.get(f"/api/reviews/{rid}").json()
+        self.assertIn("result", got, "GET 必须带 result，避免同一资源两种形状")
+        self.assertIn("report", got, "老的 report 字段保留，不能破坏既有前端")
+
+        for key in ("doc_type", "risk_score", "counts", "findings", "dropped", "total", "used_llm"):
+            self.assertIn(key, got["result"], f"GET.result 缺 {key}")
+        self.assertEqual(len(got["result"]["findings"]), len(posted["findings"]))
+        self.assertEqual(got["result"]["risk_score"], posted["risk_score"])
+
+        dropped = [i for i in got["items"] if i.get("kept") is False]
+        self.assertEqual(got["report"]["dropped_count"], len(dropped))
+        self.assertEqual(len(got["result"]["findings"]), len([i for i in got["items"] if i.get("kept") is not False]))
+
     def test_verdict_is_insufficient_for_tos(self):
         """文档类型闸门：ToS 不能给签署建议，但条款画像要保留。"""
         r = client.post("/api/reviews", json={"sample_id": TOS, "refine": False})

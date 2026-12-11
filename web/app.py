@@ -434,6 +434,8 @@ def api_create_review(body: ReviewIn, request: Request):
 
     _guard_llm(body.refine)
     result = _review(text, body.refine, source)
+    result.setdefault("dropped_count", len(result.get("dropped") or []))
+    result.setdefault("total", len(result.get("findings") or []))
     rid = _persist(u["id"], title or "未命名合同", vendor, source, text, result,
                    due_date=body.due_date, amount=body.amount)
     return {"id": rid, "result": result}
@@ -457,6 +459,38 @@ def api_ledger(request: Request, horizon: int = 90):
     return store.ledger(u["id"], horizon)
 
 
+def _shape_review(r: dict) -> dict:
+    """T-13：统一 GET 与 POST 的形状。
+
+    存储的 report 就是 POST 时 _review() 的完整结果；review_items 表只是索引。
+    所以以 report 为准，表里的行只在 report 缺 findings 时兜底。
+    同时给 report 补 dropped_count（dropped 的条数），供页面显示「过滤掉 N 条」。
+    """
+    rep = dict(r.get("report") or {})
+    items = r.get("items") or []
+    findings = rep.get("findings") or [it for it in items if it.get("kept") is not False]
+    dropped = rep.get("dropped")
+    if dropped is None:
+        dropped = [it for it in items if it.get("kept") is False]
+    rep["findings"] = findings
+    rep["dropped"] = dropped
+    rep["dropped_count"] = len(dropped)
+    result = {**rep}
+    result.update({
+        "doc_type": rep.get("doc_type") or r.get("doc_type"),
+        "risk_score": r.get("risk_score") if r.get("risk_score") is not None else rep.get("risk_score"),
+        "chars": r.get("chars") or rep.get("chars"),
+        "elapsed_ms": rep.get("elapsed_ms") or r.get("elapsed_ms"),
+        "counts": rep.get("counts") or {},
+        "findings": findings,
+        "dropped": dropped,
+        "dropped_count": len(dropped),
+        "total": len(findings),
+        "used_llm": (r.get("mode") == "llm") or bool(rep.get("used_llm")),
+    })
+    return {**r, "report": rep, "result": result}
+
+
 @app.get("/api/reviews/{rid}")
 def api_get_review(rid: str, request: Request):
     u = current_user(request)
@@ -465,7 +499,7 @@ def api_get_review(rid: str, request: Request):
     r = store.get_review(rid, u["id"])
     if not r:
         raise HTTPException(404, "审查记录不存在")
-    return r
+    return _shape_review(r)
 
 
 @app.get("/api/reviews/{rid}/compare")
@@ -498,7 +532,7 @@ def api_shared_review(token: str):
     r = store.get_review_by_token(token)
     if not r:
         raise HTTPException(404, "分享链接不存在或已失效")
-    return {**r, "readonly": True}
+    return {**_shape_review(r), "readonly": True}
 
 
 @app.delete("/api/reviews/{rid}")
