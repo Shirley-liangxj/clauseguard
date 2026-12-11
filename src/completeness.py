@@ -48,10 +48,7 @@ REQUIRED = [
         "severity": "high",
         "why": "只给对方终止权、自己只能「到期不续」，等于被锁死；预算变化、项目取消都没有退路",
         "advice": "补：采购方提前 30 日书面通知即可终止，并按未使用期比例退费",
-        "patterns": [
-            r"客户有权[^。；;\n]{0,24}(?:终止|解除)", r"买方有权[^。；;\n]{0,24}(?:终止|解除)",
-            r"采购方有权[^。；;\n]{0,24}(?:终止|解除)", r"甲方有权[^。；;\n]{0,24}(?:终止|解除)",
-        ],
+        "derived": "buyer_term",  # 与 R20 共用 _BUYER_TERM，避免两处口径打架
     },
     {
         "id": "R19-5",
@@ -59,8 +56,12 @@ REQUIRED = [
         "severity": "low",
         "why": "订单、SOW、报价单与主协议冲突时以谁为准没写，后面必然各说各话",
         "advice": "补：附件与主协议同等效力；冲突时以主协议为准（或明确优先级顺序）",
-        "patterns": [r"附件[^。；;\n]{0,12}同等效力", r"订单[^。；;\n]{0,12}(?:构成|视为)[^。；;\n]{0,12}协议",
-                     r"本协议[^。；;\n]{0,10}附件", r"补充协议[^。；;\n]{0,12}同等效力"],
+        "patterns": [
+            r"(?:订单|订单表|采购订单|SOW|附件|附录)[^。；;\n]{0,40}(?:冲突|不一致|优先|为准|管辖)",
+            r"(?:冲突|不一致)[^。；;\n]{0,40}(?:订单|附件|SOW|附录)[^。；;\n]{0,20}(?:为准|优先|管辖)",
+            r"(?:订单|附件|SOW)[^。；;\n]{0,12}同等效力",
+            r"本协议[^。；;\n]{0,10}附件",
+        ],
     },
 ]
 
@@ -149,18 +150,38 @@ def _present(text: str, patterns) -> bool:
     return any(re.search(p, text, re.IGNORECASE) for p in patterns)
 
 
+NON_CONTRACT_TYPES = ("user-tos", "dpa", "sla", "order-form", "privacy-policy")
+
+
 def check(text: str, doc_type: str = "") -> list[dict]:
     """返回完整性核查明细。
 
     每条：`{rule_id, name, status, severity, why, advice, evidence}`，
-    status ∈ present / missing / asymmetric / mismatch。
-    `present` 也返回，界面要显示「五类里过了几类」。
+    status ∈ present / missing / asymmetric / mismatch / not_applicable / unsupported。
+
+    两个门控（A-1c，Reviewer 2026-12-11 要求）：
+    - 文档类型：只对 customer-agreement（客户协议/MSA）给「缺哪类」结论；
+      ToS / DPA / SLA / 订单表 本身就不是完整采购合同，报「缺 5 类」是误报。
+    - 语言：只支持中文文本（正则与金额大写都是中文规则）；英文 MSA 报「不支持」，
+      而不是假装算出来 5/5 缺失。
     """
-    items: list[dict] = []
     body = text or ""
+    # 只拦「本来就不是完整采购合同」的几类；sales-agreement / purchase 等一概放行
+    if doc_type in NON_CONTRACT_TYPES:
+        return [_note("R19-scope", "not_applicable", "medium",
+                      f"文档类型判定为 {doc_type}，不是完整采购合同；完整性核查只对《客户协议/MSA》生效",
+                      "请补传《客户协议/MSA》后再看必备条款覆盖情况")]
+    if _cn_ratio(body) < 0.2:
+        return [_note("R19-lang", "unsupported", "medium",
+                      "这份文本不是中文（或中文占比过低），完整性核查目前只支持中文",
+                      "英文合同请用风险规则档（R01–R18 支持中英信号）或人工复核")]
+
+    items: list[dict] = []
+    sup = _present(body, _SUPPLIER_TERM)
+    buy = _present(body, _BUYER_TERM)   # R19-4 与 R20 共用这一处判定
 
     for req in REQUIRED:
-        ok = _present(body, req["patterns"])
+        ok = buy if req.get("derived") == "buyer_term" else _present(body, req["patterns"])
         items.append({
             "rule_id": req["id"],
             "name": req["name"],
@@ -171,8 +192,6 @@ def check(text: str, doc_type: str = "") -> list[dict]:
             "evidence": "" if ok else "全篇未检出该类条款的关键表述",
         })
 
-    sup = _present(body, _SUPPLIER_TERM)
-    buy = _present(body, _BUYER_TERM)
     if sup and not buy:
         items.append({
             "rule_id": "R20",
@@ -181,7 +200,7 @@ def check(text: str, doc_type: str = "") -> list[dict]:
             "severity": "high",
             "why": "只给对方留了退出通道，没有给我方留；一旦预算变化只能被动等到期",
             "advice": "补对称条款：我方提前 30 日书面通知可终止，并按未使用期比例退费",
-            "evidence": "检出对方单方终止/暂停表述，未检出我方终止权",
+            "evidence": "检出对方单方终止/暂停表述，未检出我方终止权（甲方/客户/买方/采购方均无）",
         })
     elif sup and buy:
         items.append({
@@ -207,11 +226,28 @@ def check(text: str, doc_type: str = "") -> list[dict]:
     return items
 
 
+def _note(rule_id: str, status: str, severity: str, name: str, advice: str) -> dict:
+    return {"rule_id": rule_id, "name": name, "status": status, "severity": severity,
+            "why": "", "advice": advice, "evidence": name}
+
+
+def _cn_ratio(text: str) -> float:
+    """中文占比：用来判断「这份文本到底是不是中文合同」。"""
+    compact = re.sub(r"\s", "", text)
+    if not compact:
+        return 0.0
+    han = len(re.findall(r"[\u4e00-\u9fff]", compact))
+    return han / len(compact)
+
+
 def summary(items: list[dict]) -> dict:
     """给报告/接口用的汇总：五类必备条款过了几类 + 风险项条数。"""
-    req = [i for i in items if i["rule_id"].startswith("R19-")]
+    ids = {r["id"] for r in REQUIRED}
+    req = [i for i in items if i["rule_id"] in ids]
     risk = [i for i in items if i["status"] in ("missing", "asymmetric", "mismatch")]
     return {
+        "unsupported": next((i["rule_id"] for i in items
+                             if i["status"] in ("not_applicable", "unsupported")), ""),
         "required_total": len(req),
         "required_present": sum(1 for i in req if i["status"] == "present"),
         "risk_count": len(risk),

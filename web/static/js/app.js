@@ -743,13 +743,13 @@ async function renderReview(id, shareToken = null) {
 
     ${comp.length ? `<div class="panel">
       <div class="panel-h"><h3>完整性核查</h3><div class="sp"></div>
-        <span class="muted" style="font-size:12px">必备条款 ${csum.required_present ?? 0}/${csum.required_total ?? 0} 类 · 问题 ${csum.risk_count ?? 0} 项</span></div>
+        <span class="muted" style="font-size:12px">${csum.unsupported ? '本份不适用（见下）' : `必备条款 ${csum.required_present ?? 0}/${csum.required_total ?? 0} 类 · 问题 ${csum.risk_count ?? 0} 项`}</span></div>
       <div class="panel-b">${comp.map(it => `<div style="display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #EFEAE2">
-        <span style="width:14px;color:${it.status === 'present' ? '#2E7D4F' : '#B4552A'}">${it.status === 'present' ? '✓' : '✗'}</span>
+        <span style="width:14px;color:${it.status === 'present' ? '#2E7D4F' : (it.status === 'missing' || it.status === 'mismatch' || it.status === 'asymmetric' ? '#B4552A' : '#8A8378')}">${it.status === 'present' ? '✓' : (it.status === 'missing' || it.status === 'mismatch' || it.status === 'asymmetric' ? '✗' : '—')}</span>
         <div style="flex:1"><b style="font-weight:600;font-size:13.5px">${esc(it.name)}</b>
           ${it.status !== 'present' ? `<div class="muted" style="font-size:12.5px;line-height:1.6">${esc(it.why || '')}${it.evidence ? ` · ${esc(it.evidence)}` : ''}</div>` : ''}</div>
         <span class="tag tag-neutral" style="height:20px">${esc(it.rule_id)}</span></div>`).join('')}
-        <div class="muted" style="font-size:12px;margin-top:10px">完整性核查独立于上面的风险分：风险条款扫到几条，与「合同该有的条款有没有」是两件事。</div>
+        <div class="muted" style="font-size:12px;margin-top:10px">完整性核查独立于上面的风险分：风险条款扫到几条，与「合同该有的条款有没有」是两件事。这一路是<b>启发式、仅中文、未做人工评测</b>——它给的是复核线索，不是结论。</div>
       </div></div>` : ''}
 
     <div class="panel">
@@ -1060,11 +1060,12 @@ async function renderSettings() {
 
     <div class="panel" style="margin-bottom:14px">
       <div class="panel-h"><h3>数据怎么走</h3><div class="sp"></div>
-        <span class="tag tag-neutral">一句话：合同不出你这台服务器</span></div>
+        <span class="tag tag-neutral">关键词档：不出网 · 精修档：只出发命中片段</span></div>
       <div style="padding:4px 18px 16px;font-size:13px;line-height:1.9;color:var(--ink-2)">
         <div>· <b>关键词档</b>：完全本地。合同文本只进本机 SQLite，不调用任何外部接口。</div>
         <div>· <b>LLM 精修档</b>：只把<b>命中的条款候选片段（每条最多约 700 字，通常 200–400 字）</b>发给模型做“这条是不是误报”的判断，
-          不发全文、不发公司名与联系人、不发合同以外的文件；模型返回的是“保留/删除”的布尔判断，不生成新条款。</div>
+          不发全文、不发合同以外的文件；模型返回的是“保留/删除”的布尔判断，不生成新条款。
+          <b>注意：片段里可能带公司名、联系人、金额，当前没有自动脱敏</b>，粘贴合同前请自行删掉敏感信息；不接受任何文本出网就用关键词档。</div>
         <div>· <b>数据控制权</b>：我方不做训练、不自行留存；接口方是否留存/用于训练以其政策为准，我们未做独立审计（不写“保证不留存”）。审查报告、原文、处置记录都存在贵司自有的库里，
           导出与删除都在本页完成。</div>
         <div>· <b>如果你不接受任何文本出网</b>：只用关键词档，把精修关掉即可，产品照样可用（会多报一些误报，需要人工扫一眼）。</div>

@@ -110,5 +110,52 @@ class CnAmountTest(unittest.TestCase):
         self.assertFalse([i for i in items if i["rule_id"] == "R21"], items)
 
 
+class TestGates(unittest.TestCase):
+    """A-1c 的两道门控：文档类型 / 语言。报错说清楚，比报错数字更重要。"""
+
+    def test_tos_not_judged_missing(self):
+        from src.completeness import check
+        items = check("本条款适用于您对服务的使用。我们可随时暂停您的账户。", "user-tos")
+        self.assertEqual(len(items), 1, items)
+        self.assertEqual(items[0]["status"], "not_applicable")
+
+    def test_english_unsupported(self):
+        from src.completeness import check
+        items = check("This Master Services Agreement is entered into by and between "
+                      "the parties as of the effective date. " * 5, "customer-agreement")
+        self.assertEqual(len(items), 1, items)
+        self.assertEqual(items[0]["status"], "unsupported")
+
+    def test_single_source_r19_4_vs_r20(self):
+        """同一份文本里，R19-4「我方有终止权」与 R20「单向解除」不得互相打架。"""
+        from src.completeness import check
+        text = ("客户有权提前三十日书面通知终止本协议。供应商有权在任何时候暂停或终止服务。")
+        items = {i["rule_id"]: i["status"] for i in check(text, "customer-agreement")}
+        self.assertEqual(items["R19-4"], "present")
+        self.assertNotEqual(items.get("R20"), "asymmetric", items)
+
+
+class TestRealFixtures(unittest.TestCase):
+    """用真实合同当 fixture：人造样张只能证明"规则会响"，证明不了"真合同上不误报"。"""
+
+    def _load(self, name):
+        return (ROOT / "data" / "contracts" / "raw" / name).read_text(encoding="utf-8", errors="replace")
+
+    def test_zoom_msa(self):
+        from src.completeness import check
+        items = {i["rule_id"]: i["status"] for i in check(self._load("zoom-terms.txt"), "customer-agreement")}
+        self.assertEqual(items["R19-3"], "present")          # 数据保护确实写了
+        self.assertIn("present", [items["R19-4"], items.get("R20", "")])  # 至少不能自相矛盾
+        self.assertEqual(items["R19-5"], "present")          # 订单与主协议冲突条款（Reviewer 指出的漏报）
+
+    def test_asana_tos_gated(self):
+        from src.completeness import check, summary
+        items = check(self._load("asana-terms.txt"), "user-tos")
+        self.assertEqual(items[0]["status"], "not_applicable")
+        s = summary(items)
+        self.assertEqual(s["required_total"], 0)             # 门控项不进分母
+        self.assertEqual(s["risk_count"], 0)                 # 也不当成风险
+
+
 if __name__ == "__main__":
     unittest.main()

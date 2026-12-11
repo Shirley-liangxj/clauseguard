@@ -124,8 +124,10 @@ def _completeness(text: str, doctype: DocType):
     供应商用户条款（user-tos）里本来就不会有"验收标准/送达地址/我方解除权"，
     对它跑 R19 只会产出一屏噪音——那类文档的结论本来就是 insufficient。
     """
-    if not text or doctype.type == "user-tos":
+    if not text:
         return [], {}
+    # 不在这里静默跳过：ToS/DPA 由 completeness 自己给 not_applicable 说明，
+    # 否则报告上会出现「完整性核查 0/0」这种看不出所以然的空块（A-1c）。
     items = check_completeness(text, doctype.type)
     return items, completeness_summary(items)
 
