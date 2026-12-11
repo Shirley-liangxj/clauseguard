@@ -97,10 +97,17 @@ class CnAmountTest(unittest.TestCase):
         from src.completeness import parse_cn_amount
         self.assertIsNone(parse_cn_amount("你好"))
 
-    def test_lead_contract_has_seven_items(self):
-        """采购主协议应固定出 7 条明细（5 必备 + R20 + R21），少一条说明分支漏了。"""
+    def test_clean_contract_has_no_phantom_risk(self):
+        """齐全且对称的合同只出 5 条必备项，不许凭空造 R20/R21。"""
         items = check(FULL, "sales-agreement")
-        self.assertEqual(len(items), 7, [i["rule_id"] for i in items])
+        self.assertEqual(len(items), 5, [i["rule_id"] for i in items])
+        self.assertEqual(summary(items)["risk_count"], 0)
+
+    def test_days_are_not_amounts(self):
+        """「服务期 30 日」不能当成小写金额，否则每份带期限的合同都会误报 R21。"""
+        text = "服务期 30 日。本合同总价为人民币壹万元整（¥10,000.00）。"
+        items = check(text, "")
+        self.assertFalse([i for i in items if i["rule_id"] == "R21"], items)
 
 
 if __name__ == "__main__":
