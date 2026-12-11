@@ -63,6 +63,7 @@ _SAMPLES = [
     ("zoom-terms", "Zoom 客户协议", "Zoom", "最对口的 B2B 主协议"),
     ("asana-terms", "Asana 用户条款", "Asana", "终端用户条款（用来演示缺失文档告警）"),
     ("microsoft-services-agreement", "Microsoft 服务协议", "Microsoft", "另一家国际大厂的消费者条款"),
+    ("dpa-sample", "数据处理附录（DPA）样例", "示例供应商", "第二类可审文档：只查数据条款六件事"),
 ]
 
 

@@ -9,17 +9,22 @@ from __future__ import annotations
 
 from .rule_text import QUESTIONS
 
+# 真实 verdict 只有五个 code（见 src/verdict.py 的 _VERDICT），
+# 早前这里照着"sign/negotiate"写过一版，漏了 pass/caution，导致低风险合同
+# 首屏和 Word 都说"材料不足"——把"能不能签"答反了（Reviewer 13:43 抓到）。
 VERDICT_LIGHT = {
-    "sign": "green",
+    "pass": "green",
+    "caution": "green",
     "negotiate": "amber",
     "reject": "red",
     "insufficient": "grey",
 }
-LIGHT_ZH = {
-    "green": "绿 · 可以签",
-    "amber": "黄 · 先谈再签",
-    "red": "红 · 不建议按现文本签",
-    "grey": "灰 · 材料不足",
+VERDICT_TEXT = {
+    "pass": "绿 · 可以签",
+    "caution": "绿 · 可以签，但请留意中风险",
+    "negotiate": "黄 · 先谈再签",
+    "reject": "红 · 不建议按现文本签",
+    "insufficient": "灰 · 材料不足",
 }
 SEV_ZH = {"high": "高", "medium": "中", "low": "低"}
 SEV_RANK = {"high": 0, "medium": 1, "low": 2}
@@ -83,24 +88,28 @@ def build(report: dict, title: str = "") -> dict:
     must_fix = items[:MAX_MUST_FIX]
 
     missing_loc = sum(1 for i in must_fix if i["clause"] == "未编号")
+    text = VERDICT_TEXT.get(verdict, "灰 · 材料不足")
     if light == "grey":
         # 材料不足时不能给出"结论"，但仍可以把已经看到的条款列出来
-        headline = (f"灰 · 材料不足，以下 {len(must_fix)} 条可先改（补齐材料后再定结论）"
-                    if must_fix else "灰 · 材料不足，没有可判断的条款")
+        headline = (f"{text}，以下 {len(must_fix)} 条可先改（补齐材料后再定结论）"
+                    if must_fix else f"{text}，没有可判断的条款")
     elif must_fix:
-        headline = f"{LIGHT_ZH[light]}，{len(must_fix)} 条先改"
+        headline = f"{text}，{len(must_fix)} 条先改"
     else:
-        headline = f"{LIGHT_ZH[light]}，没有必须改的条款"
+        headline = f"{text}，没有必须改的条款"
 
     return {
         "title": title,
         "light": light,
         "verdict": verdict,
-        "light_text": LIGHT_ZH[light],
+        "light_text": text,
         "headline": headline,
         "must_fix": must_fix,
         "must_fix_count": len(items),
         "shown_count": len(must_fix),
+        # 展开条数按等级分开数：不能把没展开的高危一律叫"中风险"（Reviewer 13:43 P1）
+        "extra_high": sum(1 for i in items[MAX_MUST_FIX:] if i["severity"] == "high"),
+        "extra_medium": sum(1 for i in items[MAX_MUST_FIX:] if i["severity"] == "medium"),
         "high_count": counts.get("high", 0),
         "missing_required": comp_sum.get("missing_count", 0),
         "missing_locator": missing_loc,

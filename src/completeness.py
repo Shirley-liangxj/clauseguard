@@ -149,6 +149,67 @@ def _money_mismatches(text: str) -> list[dict]:
     return out
 
 
+# ---- DPA 专用核查（P-02）--------------------------------------------------
+# 数据处理附录不是"缩水版主协议"：它要回答的是另外六个问题。
+# 用同一套 present/missing 机制，但**只对 doc_type=dpa 生效**，
+# 否则一份 DPA 会被主协议的 5 类必备条款判成"全缺"，那是误报。
+DPA_REQUIRED = [
+    {
+        "id": "D-1",
+        "topic": "子处理者变更的通知与反对权",
+        "severity": "high",
+        "why": "供应商换云厂商/外包商等于数据多经一手，不通知我方就无法评估风险，也拦不住",
+        "advice": "补：新增或变更子处理者需提前 30 日通知，我方有权基于合理理由反对并解除",
+        "patterns": [r"子处理(?:者|方)", r"sub-?processor", r"次级处理", r"再委托"],
+    },
+    {
+        "id": "D-2",
+        "topic": "跨境传输的合法路径",
+        "severity": "medium",
+        "why": "数据出境没有约定就等于把合规责任全留给采购方，出了事第一个被问的是你",
+        "advice": "补：出境场景清单、标准合同/安全评估等合法路径、境外接收方名单",
+        "patterns": [r"跨境", r"出境", r"境外", r"cross-?border", r"standard contractual clauses"],
+        "skip_if_absent": [r"跨境", r"出境", r"境外", r"cross-?border"],  # 全文都不提跨境则不适用
+    },
+    {
+        "id": "D-3",
+        "topic": "禁止把客户数据用于模型训练",
+        "severity": "high",
+        "why": "「改进服务」四个字足以把合同文本喂给模型；默认允许就是把商业秘密送出去",
+        "advice": "补：明确不得用于训练/微调；如需使用须单独书面同意且可撤回",
+        "patterns": [r"训练", r"模型", r"机器学习", r"train", r"machine learning", r"improve"],
+        "not_applicable_if": [r"不得[^。；\n]{0,30}(?:训练|模型)", r"不用于[^。；\n]{0,20}训练"],
+    },
+    {
+        "id": "D-4",
+        "topic": "删除/返还与删除证明",
+        "severity": "high",
+        "why": "合同结束数据还留在对方库里，等于关系没断干净；没有删除证明就无法向审计交代",
+        "advice": "补：终止后 30 日内返还并删除，出具书面删除证明，备份按周期覆盖",
+        "patterns": [r"删除", r"返还", r"销毁", r"delete", r"return", r"销毁证明"],
+    },
+    {
+        "id": "D-5",
+        "topic": "审计权",
+        "severity": "medium",
+        "why": "不能审计就只能信供应商自述；等出事再要记录，通常已经拿不到",
+        "advice": "补：每年至少一次审计权，可用第三方报告（SOC2/等保）替代现场审计",
+        "patterns": [r"审计", r"审核", r"audit", r"SOC\s*2", r"等保"],
+        "skip_if_absent": [r"审计", r"审核", r"audit"],
+    },
+    {
+        "id": "D-6",
+        "topic": "安全事件通知时限",
+        "severity": "high",
+        "why": "泄露发生后 72 小时是监管报告窗口，供应商拖一周才通知，我方连报告都来不及写",
+        "advice": "补：发现后 24–72 小时内书面通知，含影响范围、已采取措施、联系人",
+        "patterns": [r"泄露", r"安全事件", r"数据事件", r"breach", r"incident", r"小时"],
+    },
+]
+
+DPA_IDS = {r["id"] for r in DPA_REQUIRED}
+
+
 def _present(text: str, patterns) -> bool:
     return any(re.search(p, text, re.IGNORECASE) for p in patterns)
 
@@ -170,6 +231,8 @@ def check(text: str, doc_type: str = "") -> list[dict]:
     """
     body = text or ""
     # 只拦「本来就不是完整采购合同」的几类；sales-agreement / purchase 等一概放行
+    if doc_type == "dpa":
+        return _check_dpa(body)
     if doc_type in NON_CONTRACT_TYPES:
         if doc_type == "unknown":
             why = "无法识别文档类型（没有抬头/标题），完整性核查不适用；风险规则档仍会照常出结论"
@@ -255,9 +318,40 @@ def _cn_ratio(text: str) -> float:
     return han / len(compact)
 
 
+def _check_dpa(body: str) -> list[dict]:
+    """DPA 专用清单：只问数据条款六件事，不套主协议那 5 类。
+
+    「没有对应条款」分两种：
+    - 本来就不适用（全文不提跨境/审计）→ not_applicable，不报"缺失"；
+    - 该有却没有 → missing，带采购方为什么在意的理由。
+    """
+    if _cn_ratio(body) < 0.2 and not re.search(r"[A-Za-z]{20}", body):
+        return [_note("D-lang", "unsupported", "medium",
+                      "这份文本内容过少，无法按 DPA 清单核查", "请上传完整的数据处理附录")]
+    items: list[dict] = []
+    for req in DPA_REQUIRED:
+        hit = _present(body, req["patterns"])
+        if not hit and req.get("not_applicable_if") and _present(body, req["not_applicable_if"]):
+            items.append(_note(req["id"], "not_applicable", "low",
+                               f"{req['topic']}——本文档已明确排除该情形", req["advice"]))
+            continue
+        if not hit and req.get("skip_if_absent") and not _present(body, req["skip_if_absent"]):
+            items.append(_note(req["id"], "not_applicable", "low",
+                               f"{req['topic']}——全文未涉及该场景，本条不适用", req["advice"]))
+            continue
+        items.append({
+            "rule_id": req["id"], "name": req["topic"] if hit else req["topic"] + "（未约定）",
+            "status": "present" if hit else "missing",
+            "severity": req["severity"], "why": req["why"], "advice": req["advice"],
+            "evidence": "" if hit else "全篇未检出该类条款的关键表述",
+        })
+    return items
+
+
 def summary(items: list[dict]) -> dict:
     """给报告/接口用的汇总：五类必备条款过了几类 + 风险项条数。"""
-    ids = {r["id"] for r in REQUIRED}
+    is_dpa = any(i["rule_id"] in DPA_IDS for i in items)
+    ids = DPA_IDS if is_dpa else {r["id"] for r in REQUIRED}
     req = [i for i in items if i["rule_id"] in ids]
     risk = [i for i in items if i["status"] in ("missing", "asymmetric", "mismatch")]
     return {

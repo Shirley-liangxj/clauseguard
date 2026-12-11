@@ -42,9 +42,21 @@ def _f(rid, sev="high", clause="5.2", sig="may increase"):
 
 class OnePagerTest(unittest.TestCase):
     def test_light_comes_from_verdict(self):
-        for v, light in [("sign", "green"), ("negotiate", "amber"),
+        # 必须遍历 verdict.py 里真实的五个 code；早前测的是不存在的 "sign"（Reviewer 13:43 P0）
+        for v, light in [("pass", "green"), ("caution", "green"), ("negotiate", "amber"),
                          ("reject", "red"), ("insufficient", "grey")]:
-            self.assertEqual(build(_report(verdict=v))["light"], light)
+            out = build(_report(verdict=v))
+            self.assertEqual(out["light"], light, v)
+            if v == "insufficient":
+                self.assertIn("材料不足", out["light_text"])
+            else:
+                self.assertNotIn("材料不足", out["light_text"])
+
+    def test_pass_and_caution_say_can_sign(self):
+        for v in ("pass", "caution"):
+            out = build(_report(verdict=v, findings=[_f("R01", "medium")]))
+            self.assertIn("可以签", out["headline"], v)
+            self.assertEqual(out["extra_high"], 0)
 
     def test_cap_is_five_and_low_excluded(self):
         findings = [_f(f"R{i:02d}", "high") for i in range(4)]
@@ -85,14 +97,23 @@ class OnePagerOnRealContractsTest(unittest.TestCase):
         dt = classify(text)
         return render_json(text, detect(text), dt, source=name)
 
-    def test_zoom_has_one_pager(self):
+    def test_zoom_is_red_with_five_items(self):
         out = build(self._report_for("zoom-terms.txt"))
-        self.assertIn(out["light"], {"green", "amber", "red", "grey"})
-        self.assertTrue(out["headline"])
-        self.assertGreater(len(out["must_fix"]), 0, "zoom 这份必须至少有必改项")
+        self.assertEqual(out["light"], "red")
+        self.assertIn("不建议按现文本签", out["headline"])
+        self.assertEqual(out["shown_count"], 5)
+        # 6 高 4 中 1 低：低危不进第一页；没展开的是 1 条高 + 4 条中，
+        # 不能把没展开的高危一律标成"中风险"（Reviewer 13:43 P1）
+        self.assertEqual(out["must_fix_count"], 10)
+        self.assertEqual(out["extra_high"], 1)
+        self.assertEqual(out["extra_medium"], 4)
+        self.assertEqual(out["extra_high"] + out["extra_medium"], out["must_fix_count"] - 5)
+        self.assertTrue(all(i["clause"] != "" for i in out["must_fix"]))
 
-    def test_asana_has_one_pager(self):
+    def test_asana_is_grey_and_says_insufficient(self):
         out = build(self._report_for("asana-terms.txt"), title="asana")
+        self.assertEqual(out["light"], "grey")
+        self.assertIn("材料不足", out["headline"])
         self.assertLessEqual(len(out["must_fix"]), 5)
         self.assertEqual(out["title"], "asana")
 

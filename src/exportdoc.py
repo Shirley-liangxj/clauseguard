@@ -9,7 +9,9 @@ from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.shared import Pt, RGBColor
 
 VERDICT_ZH = {
-    "sign": "可以签署（条款整体可接受）",
+    # 五个真实 code，不能只写其中四个：漏了 pass/caution 时 Word 结论表显示「—」
+    "pass": "可以签署（条款整体可接受）",
+    "caution": "可以签署，留意中风险条款",
     "negotiate": "先谈判再签署",
     "reject": "不建议按本文签署",
     "insufficient": "材料不足，无法判断",
@@ -93,8 +95,14 @@ def build_docx(review: dict, user: dict) -> bytes:
             if it["severity"] == "high":
                 _shade(row[0], "FBE3E1")
         if one["must_fix_count"] > one["shown_count"]:
+            # 按等级分开数：不能把没展开的高危叫成"中风险"
+            parts = []
+            if one.get("extra_high"):
+                parts.append(f"{one['extra_high']} 条高风险")
+            if one.get("extra_medium"):
+                parts.append(f"{one['extra_medium']} 条中风险")
             doc.add_paragraph(
-                f"（另有 {one['must_fix_count'] - one['shown_count']} 条中风险项，见明细）"
+                f"（另有 {'、'.join(parts) or '若干条'}未展开，见明细）"
             ).runs[0].font.size = Pt(8)
     else:
         doc.add_paragraph("未发现必须修改的条款。")

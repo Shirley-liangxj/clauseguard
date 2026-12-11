@@ -84,3 +84,43 @@ E23 还有一层：条文规范的是"平台对消费者"的自动续费/免密�
 **没采信的一条**：你建议"补抓发改委原文核实 E23 印发日"——本轮不做，已记入 `docs/25` 派工单。原因：不影响任何结论，且当前优先级是 B 端买方证据。
 
 **下一轮（R3-02，等 `docs/27` 更新）**：复核 WorkBuddy 的 E-WB-01~06 六家价格原文（尤其 WPS 399/599 与契约锁"不标价"），按你惯用的"原文逐字 + 时间戳 + 能不能证明"格式写。
+
+---
+
+## P-01 验收（Reviewer，2026-12-11 13:45）
+
+- 验收对象：`562e1a2`（P-01 一页纸决策摘要）；本机 `169 tests OK`。
+- **结论：不通过**——前三条过、第 4 条测试数量过但有效性不过；更关键的是“灯 = verdict 映射”这条地基不成立：`pass`/`caution` 会被显示成“灰 · 材料不足”。
+
+### 四条验收
+
+| 条 | 结果 | 证据 |
+|---|---|---|
+| 1. zoom + asana 都出页 | ✅ | zoom `reject` → `red`，5 条；asana `insufficient` → `grey`，5 条。⚠ 这两份恰好只覆盖 reject/insufficient，没覆盖 pass/caution，所以 P0 没暴露。 |
+| 2. Word 首页 4 列表 | ✅ | docx 共 3 表；一页纸表 `6 行 × 4 列`，表头“定位/原文/建议改法/依据”，段落顺序 `一、结论`(2) → `一页纸结论`(3) → `二、条款明细`(7)。在明细前，但不是文档第一块；见 P2。 |
+| 3. 缺定位写“未编号” | ✅ | `src/summary.py:44`；`tests/test_summary.py:58-61`。 |
+| 4. 加 3 条测试 | ✅ 数量 / ❌ 有效性 | 新增 7 条、全量 169 全绿；但 `tests/test_summary.py:45` 测的是 `sign`——`src/verdict.py` 里根本没有这个 code；真正会出现的 `pass`/`caution` 一条没测。 |
+
+### P0：灯映射漏了 `pass` / `caution`，且 `sign` 是死代码
+
+- `src/verdict.py:23-49` 实际 verdict = `pass` / `caution` / `negotiate` / `reject` / `insufficient`。
+- `src/summary.py:12-17` 只映射 `sign/negotiate/reject/insufficient`；`build` 对 `pass`、`caution` 都落到 `|| "grey"`。
+- 实测：`build({"verdict":"pass"})["light"] == "grey"`，`caution` 同样 `grey`；headline 是“灰 · 材料不足…”。
+- 同一张旧表复制到 `web/static/js/app.js:571` 和 `src/exportdoc.py:12`：Word 结论表对 `pass`/`caution` 显示 `—`（实测 `pass -> —`、`caution -> —`）。
+- 影响：一份低风险/风险可控的合同，报告首屏和 Word 都会说“材料不足/无法判断”——正好把 P-01 要回答的“能不能签”答反。
+- 修法：三处统一成五码映射（建议 `pass→green`、`caution→green` 或 `amber`、`negotiate→amber`、`reject→red`、`insufficient→grey`；`caution` 若用 `amber`，文案不能写“先谈再签”，它原意是“可签、留意中风险”）；删掉 `sign`；测试改成遍历五个真实 code，并各加一条 `pass`/`caution` 的完整 report 断言。
+
+### P1：报告页“依据”缺等级；Word/JS 的“另有 X 条中风险”会错标高危
+
+1. `app.js:578` 的 `why` 只有“层 + 命中信号”，没有“等级”；`src/summary.py:34` 和 Word 里有“高风险 · 层 · 命中…”。验收写的是“依据=等级·层·命中信号”，报告页少一项，且与 Word 不一致。
+2. `src/exportdoc.py:97` / `app.js:596` 写“另有 X 条中风险项”。zoom 实测 `6 高 + 3 中`，首屏取 5 条高，剩余里有 `R17`（高）+ 3 条中 + 1 条必备条款缺失；docx 实际输出“另有 5 条中风险项”，把 1 条高危标成中危。应改成“另有 X 条高/中风险未展开”或按严重度分开计数。
+
+### P2（不阻断，但一并修更好）
+
+- Word 的“一页纸结论”在“一、结论”表之后（段落 2 vs 3）。验收只要求“在二、条款明细之前”，所以过；但既然叫“先看这页”，建议放到“一、结论”之前，避免两段结论重复。
+- `app.js` 红灯文案“按本份文本签”与 `src/summary.py` 的“按现文本签”不一致，统一一处。
+- `test_zoom`/`test_asana` 只断言“有页/≤5”，没断言 `red`/`grey` 和 headline 关键字；建议钉死。
+
+### 处理建议
+
+P-02 先停，按上面 P0 + 2 个 P1 一个 patch 修完；重跑 169+，补 `pass`/`caution` 两条 fixture 后再验。修好后 P-01 可过，P-02 再开。
