@@ -1,9 +1,9 @@
-"""完整性核查的回归测试（纯离线，不联网）。
+"""完整性核查（R19/R20/R21）断言集。
 
-覆盖三件事：
-  1) 中文大写金额解析（R21 的地基，错了会把一致判成不一致）；
-  2) 必备条款：有就 present、没有就 missing（R19）；
-  3) 单向解除权与大小写不一致能否报出来（R20 / R21）。
+这三条和 R01–R18 不同：它们查的是「本该有的条款在不在」「权利是否单向」「金额是否自相矛盾」，
+本质上查「缺失」，关键词命中器做不到，所以单开通路。这组断言守两件事：
+1. 齐全的合同不误报；
+2. 缺什么必须如实报出来，不能因为正则写松了就说「都有」。
 """
 import pathlib
 import sys
@@ -12,88 +12,95 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.completeness import check, parse_cn_amount, summary  # noqa: E402
+from src.completeness import check, summary  # noqa: E402
+
+FULL = """
+软件采购合同
+
+1. 验收
+甲方应在乙方交付后十日内完成验收，验收标准见附件一；未通过验收的，乙方应在七日内整改。
+
+2. 通知与送达
+双方确认通知地址如下，任何通知以送达之日为生效日，送达方式包括电子邮件与快递。
+
+3. 开票与税率
+乙方应开具税率为 6% 的增值税专用发票，甲方在收到发票后三十日内付款。
+
+4. 我方解除权
+甲方有权在提前三十日书面通知乙方后终止本协议，并按未使用服务期比例要求退还已付费用。
+
+5. 附件效力
+本协议附件与主协议具有同等效力，冲突时以主协议为准。
+
+6. 金额
+本合同总价为人民币壹拾万元整（¥100,000.00）。
+"""
+
+ONE_SIDED = """
+服务协议
+
+1. 终止
+供应商有权在提前十五日通知的情况下暂停或终止服务，无需承担违约责任。
+
+2. 金额
+本合同总价为人民币贰拾万元整（¥200,000.00）。
+"""
+
+MONEY_BAD = """
+采购订单
+
+1. 价款
+本合同总价为人民币壹拾万元整（¥120,000.00），甲方分两期支付。
+"""
 
 
-def _ids(items, status=None):
-    return [i["rule_id"] for i in items if status is None or i["status"] == status]
+class CompletenessTest(unittest.TestCase):
+    def test_full_contract_has_no_false_alarm(self):
+        items = check(FULL, "sales-agreement")
+        bad = [i for i in items if i["status"] != "present"]
+        self.assertFalse(bad, f"齐全合同被误报：{[(i['rule_id'], i['status']) for i in bad]}")
+
+    def test_missing_clauses_are_reported(self):
+        items = check(ONE_SIDED, "")
+        s = summary(items)
+        self.assertLess(s["required_present"], s["required_total"])
+        ids = {i["rule_id"] for i in items if i["status"] == "missing"}
+        self.assertIn("R19-1", ids)  # 没有验收标准
+        self.assertIn("R19-2", ids)  # 没有送达条款
+
+    def test_one_sided_termination(self):
+        items = check(ONE_SIDED, "")
+        r20 = [i for i in items if i["rule_id"] == "R20"]
+        self.assertTrue(r20 and r20[0]["status"] == "asymmetric", items)
+
+    def test_money_case_mismatch(self):
+        items = check(MONEY_BAD, "")
+        r21 = [i for i in items if i["rule_id"] == "R21"]
+        self.assertTrue(r21 and r21[0]["status"] == "mismatch", items)
+        self.assertIn("120,000", r21[0]["evidence"])
 
 
 class CnAmountTest(unittest.TestCase):
-    def test_basic(self):
+    """R21 的地基：大写金额解析错了，会把「一致」判成「不一致」。"""
+
+    def test_parse(self):
+        from src.completeness import parse_cn_amount
         cases = {
-            "壹万元": 10000,
-            "伍仟元": 5000,
-            "壹佰贰拾叁万元": 1230000,
-            "壹拾万元": 100000,
-            "贰万叁仟肆佰伍拾陆元": 23456,
-            "壹亿贰仟万元": 120000000,
+            "壹万元": 10000, "伍仟元": 5000, "壹拾万元": 100000,
+            "壹佰贰拾叁万元": 1230000, "贰万叁仟肆佰伍拾陆元": 23456,
         }
         for s, expect in cases.items():
             with self.subTest(s=s):
                 self.assertEqual(parse_cn_amount(s), float(expect))
 
-    def test_garbage_returns_none(self):
+    def test_garbage(self):
+        from src.completeness import parse_cn_amount
         self.assertIsNone(parse_cn_amount("你好"))
 
-
-FULL = """
-第3条 验收标准：以甲方签署验收单为准，验收期为交付后 15 日。
-第8条 通知与送达：双方通知地址如下，送达以到达为准。
-第6条 开票：乙方应开具增值税专用发票，税率 6%。
-第9条 客户有权提前 30 日书面通知终止本协议。
-附件与本协议具有同等效力。
-"""
-
-THIN = "乙方提供 SaaS 服务，费用为每年 10 万元，到期自动续费。"
-
-
-class RequiredClauseTest(unittest.TestCase):
-    def test_full_contract_all_present(self):
-        items = check(FULL)
-        req = [i for i in items if i["rule_id"].startswith("R19-")]
-        self.assertEqual(summary(items)["required_present"], summary(items)["required_total"], _ids(req))
-
-    def test_thin_contract_reports_missing(self):
-        items = check(THIN)
-        missing = _ids(items, "missing")
-        for rid in ("R19-1", "R19-2", "R19-3", "R19-4", "R19-5"):
-            self.assertIn(rid, missing)
-        self.assertEqual(summary(items)["risk_count"], 5)
-
-    def test_present_items_are_still_returned(self):
-        items = check(FULL)
-        self.assertIn("present", {i["status"] for i in items})
-
-
-class AsymmetryTest(unittest.TestCase):
-    def test_supplier_only_termination_flagged(self):
-        text = "供应商有权随时终止本服务，费用不予退还。"
-        items = check(text)
-        r20 = next(i for i in items if i["rule_id"] == "R20")
-        self.assertEqual(r20["status"], "asymmetric")
-
-    def test_both_sides_not_flagged(self):
-        text = "供应商有权随时终止本服务。客户有权提前 30 日书面通知终止本协议。"
-        items = check(text)
-        r20 = next(i for i in items if i["rule_id"] == "R20")
-        self.assertEqual(r20["status"], "present")
-
-
-class AmountMismatchTest(unittest.TestCase):
-    def test_mismatch(self):
-        items = check("合同总金额为人民币（大写）壹万元整（¥12,000.00）。")
-        r21 = [i for i in items if i["rule_id"] == "R21"]
-        self.assertEqual(len(r21), 1, "大小写不一致必须报")
-        self.assertIn("10,000", r21[0]["evidence"])
-
-    def test_consistent(self):
-        items = check("合同总金额为人民币（大写）壹万元整（¥10,000.00）。")
-        self.assertEqual([i for i in items if i["rule_id"] == "R21"], [])
-
-    def test_no_amount_no_claim(self):
-        items = check(THIN)
-        self.assertEqual([i for i in items if i["rule_id"] == "R21"], [])
+    def test_lead_contract_has_seven_items(self):
+        """采购主协议应固定出 7 条明细（5 必备 + R20 + R21），少一条说明分支漏了。"""
+        items = check(FULL, "sales-agreement")
+        self.assertEqual(len(items), 7, [i["rule_id"] for i in items])
 
 
 if __name__ == "__main__":

@@ -27,6 +27,15 @@ from fastapi.testclient import TestClient  # noqa: E402
 import web.app as webapp  # noqa: E402
 
 client = TestClient(webapp.app)
+
+def setUpModule():
+    """discover 时多个测试模块会改同一个 store.DB_PATH，按模块顺序互相覆盖；
+    这里在真正跑用例前重新指回自己的库，避免"单独跑过、一起跑挂"。"""
+    store.DB_PATH = ROOT / "data" / "tmp" / "_api_test.db"
+    store.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    store.init_db()
+
+
 TOS = "asana-terms"        # 用户条款 → 应该被判"无法给出签署结论"
 AGREEMENT = "zoom-terms"   # 客户协议 → 应该给出真实结论
 
