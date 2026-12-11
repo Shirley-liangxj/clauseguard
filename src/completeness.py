@@ -150,7 +150,7 @@ def _present(text: str, patterns) -> bool:
     return any(re.search(p, text, re.IGNORECASE) for p in patterns)
 
 
-NON_CONTRACT_TYPES = ("user-tos", "dpa", "sla", "order-form", "privacy-policy")
+NON_CONTRACT_TYPES = ("user-tos", "dpa", "sla", "order-form", "privacy-policy", "unknown")
 
 
 def check(text: str, doc_type: str = "") -> list[dict]:
@@ -168,8 +168,11 @@ def check(text: str, doc_type: str = "") -> list[dict]:
     body = text or ""
     # 只拦「本来就不是完整采购合同」的几类；sales-agreement / purchase 等一概放行
     if doc_type in NON_CONTRACT_TYPES:
-        return [_note("R19-scope", "not_applicable", "medium",
-                      f"文档类型判定为 {doc_type}，不是完整采购合同；完整性核查只对《客户协议/MSA》生效",
+        if doc_type == "unknown":
+            why = "无法识别文档类型（没有抬头/标题），完整性核查不适用；风险规则档仍会照常出结论"
+        else:
+            why = f"文档类型判定为 {doc_type}，不是完整采购合同；完整性核查只对《客户协议/MSA》生效"
+        return [_note("R19-scope", "not_applicable", "medium", why,
                       "请补传《客户协议/MSA》后再看必备条款覆盖情况")]
     if _cn_ratio(body) < 0.2:
         return [_note("R19-lang", "unsupported", "medium",
@@ -182,7 +185,7 @@ def check(text: str, doc_type: str = "") -> list[dict]:
 
     for req in REQUIRED:
         ok = buy if req.get("derived") == "buyer_term" else _present(body, req["patterns"])
-        items.append({
+        item = {
             "rule_id": req["id"],
             "name": req["name"],
             "status": "present" if ok else "missing",
@@ -190,7 +193,16 @@ def check(text: str, doc_type: str = "") -> list[dict]:
             "why": req["why"],
             "advice": req["advice"],
             "evidence": "" if ok else "全篇未检出该类条款的关键表述",
-        })
+        }
+        # MSA 的验收标准通常在 SOW/订单里，不在主协议正文——
+        # 直接报 high missing 会让 Zoom 这类正常合同多出一条高风险误报（A-1c 收尾 P1）。
+        if req["id"] == "R19-1" and not ok and doc_type in ("customer-agreement", "sales-agreement"):
+            item["status"] = "not_applicable"
+            item["severity"] = "low"
+            item["why"] = "客户协议/MSA 常把验收标准留在 SOW/订单里，正文不写属常见做法"
+            item["advice"] = "验收标准请在 SOW/订单中核对；若主协议完全没提，建议补「验收以订单附件为准」"
+            item["evidence"] = "主协议正文未检出验收标准；SOW/订单未在本份文本内"
+        items.append(item)
 
     if sup and not buy:
         items.append({

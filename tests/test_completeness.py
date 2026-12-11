@@ -145,8 +145,28 @@ class TestRealFixtures(unittest.TestCase):
         from src.completeness import check
         items = {i["rule_id"]: i["status"] for i in check(self._load("zoom-terms.txt"), "customer-agreement")}
         self.assertEqual(items["R19-3"], "present")          # 数据保护确实写了
-        self.assertIn("present", [items["R19-4"], items.get("R20", "")])  # 至少不能自相矛盾
+        # 精确钉住「同一来源」：R19-4 必须是 present，且 R20 不能是 asymmetric。
+        # 旧写法 assertIn("present", [R19-4, R20]) 在 R19-4=missing、R20=present 时也会通过——正是旧 bug 的形状。
+        self.assertEqual(items["R19-4"], "present")
+        self.assertNotEqual(items.get("R20"), "asymmetric")
         self.assertEqual(items["R19-5"], "present")          # 订单与主协议冲突条款（Reviewer 指出的漏报）
+        self.assertEqual(items["R19-1"], "not_applicable")   # MSA 验收标准在 SOW/订单，不报 high missing
+
+    def test_your_right_and_supplier_suspend_single_source(self):
+        """「您有权…终止。供应商有权暂停。」——旧 bug 的最小复现。"""
+        from src.completeness import check
+        items = {i["rule_id"]: i["status"] for i in check(
+            "您有权提前三十日书面通知终止本合同。供应商有权暂停服务。", "customer-agreement")}
+        self.assertEqual(items["R19-4"], "present")
+        self.assertNotEqual(items.get("R20"), "asymmetric")
+
+    def test_unknown_type_gated(self):
+        """无抬头片段：T-12 允许风险档照常出结论，但完整性不能报 0/5。"""
+        from src.completeness import check, summary
+        items = check("这是一段没有抬头的合同片段，甲方应于十日内付款。", "unknown")
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["status"], "not_applicable")
+        self.assertEqual(summary(items)["required_total"], 0)
 
     def test_asana_tos_gated(self):
         from src.completeness import check, summary
