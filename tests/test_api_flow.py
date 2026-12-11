@@ -408,3 +408,33 @@ class RestoreDroppedTest(unittest.TestCase):
         rid = client.post("/api/reviews", json={"sample_id": AGREEMENT, "refine": False}).json()["id"]
         r = client.post(f"/api/reviews/{rid}/restore", json={"rule_id": "R99"})
         self.assertEqual(r.status_code, 400)
+
+
+class SharePayloadTest(unittest.TestCase):
+    """只读分享页必须带「定位」，且不能出现写操作入口（放回按钮在只读视图里要隐藏）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        r = client.post("/api/auth/login", json={
+            "email": "pm@example.com", "password": "Passw0rd!123",
+        })
+        assert r.status_code == 200, r.text
+
+    def test_shared_findings_carry_locator(self):
+        rid = client.post("/api/reviews", json={"sample_id": AGREEMENT, "refine": False}).json()["id"]
+        token = client.post(f"/api/reviews/{rid}/share").json()["token"]
+        rep = client.get(f"/api/share/{token}").json()["report"]
+        self.assertTrue(rep["findings"])
+        for f in rep["findings"]:
+            with self.subTest(rule=f["rule_id"]):
+                self.assertIn("locator", f)
+
+    def test_share_page_served(self):
+        rid = client.post("/api/reviews", json={"sample_id": AGREEMENT, "refine": False}).json()["id"]
+        token = client.post(f"/api/reviews/{rid}/share").json()["token"]
+        r = client.get(f"/share/{token}")
+        self.assertEqual(r.status_code, 200)
+
+    def test_readonly_hides_restore_button(self):
+        js = (ROOT / "web" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("readonly ? '' : `<button class=\"btn btn-sm\" data-restore", js)

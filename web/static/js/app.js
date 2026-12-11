@@ -682,7 +682,7 @@ async function renderReview(id, shareToken = null) {
         <h5>模型删除的误报 · ${dropped.length} 条</h5>
         ${dropped.length ? dropped.map(d => `<div class="mini drop"><span class="rid">${esc(d.rule_id)}</span>
           <div><div class="why">${esc(d.reason)}</div><div class="muted">${esc((d.quote||'').slice(0,60))}</div></div>
-          <button class="btn btn-sm" data-restore="${esc(d.rule_id)}">放回报告</button></div>`).join('')
+          ${readonly ? '' : `<button class="btn btn-sm" data-restore="${esc(d.rule_id)}">放回报告</button>`}</div>`).join('')
           : '<div class="muted" style="font-size:12.5px">这次没有删除任何候选。</div>'}
       </div>
     </div>`;
