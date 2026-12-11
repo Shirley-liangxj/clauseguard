@@ -20,6 +20,11 @@ import base64
 import json
 import pathlib
 import sys
+
+try:  # Windows 控制台默认 GBK，打印 ✅ 会直接崩，先切 UTF-8
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:  # noqa: BLE001
+    pass
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]

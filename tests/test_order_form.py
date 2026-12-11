@@ -66,3 +66,21 @@ class OrderFormFixtureTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class R01NegationTest(unittest.TestCase):
+    """2026-12-11 Reviewer 复验：R01 否定要按句处理，不能跨句压掉肯定句。"""
+
+    def _ids(self, text):
+        from src.detector import detect
+        return [f["rule_id"] for f in detect(text)]
+
+    def test_cancel_auto_renew_is_not_a_finding(self):
+        self.assertNotIn("R01", self._ids("双方可取消自动续约。"))
+
+    def test_negation_does_not_swallow_next_sentence(self):
+        ids = self._ids("本订单不自动续约。附件：其他服务自动续约 12 个月。")
+        self.assertIn("R01", ids)
+
+    def test_positive_auto_renew_still_reported(self):
+        self.assertIn("R01", self._ids("本协议自动续约 12 个月。"))

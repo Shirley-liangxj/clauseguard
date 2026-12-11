@@ -817,7 +817,7 @@ async function renderReview(id, shareToken = null) {
           <tr class="muted" style="font-size:12px"><th style="text-align:left;padding:6px 8px">要素</th><th style="text-align:left;padding:6px 8px">是否约定</th><th style="text-align:left;padding:6px 8px">原文 / 提示</th></tr>
           ${rep.business_terms.items.map(it => `<tr style="border-top:1px solid #EFEAE2">
             <td style="padding:7px 8px;font-weight:600">${esc(it.name)}</td>
-            <td style="padding:7px 8px;color:${it.found ? '#2E7D4F' : '#B4552A'}">${it.found ? '已约定' : '未约定'}</td>
+            <td style="padding:7px 8px;color:${it.found ? (it.auto_renew === false ? '#B4552A' : '#2E7D4F') : '#B4552A'}">${it.found ? (it.auto_renew === false ? '明确不自动续' : (it.auto_renew === true ? '自动续约' : '已约定')) : '未约定'}</td>
             <td style="padding:7px 8px;color:${it.found ? '#1A1A1A' : '#8A8378'}">${esc(it.value || it.note)}</td></tr>`).join('')}
         </table>
         <div class="muted" style="font-size:12px;margin-top:10px">${esc(rep.business_terms.scope)}</div>

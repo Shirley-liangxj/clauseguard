@@ -10,31 +10,61 @@ def read(name):
     return (RAW / name).read_text(encoding="utf-8")
 
 
+def field(r, key):
+    return next(i for i in r["items"] if i["key"] == key)
+
+
 class BizTermsTest(unittest.TestCase):
-    def test_four_fields_on_full_order(self):
+    """2026-12-11 Reviewer 复验后重写：原来只断言"缺项"，把 bug 固化成了预期。"""
+
+    def test_all_five_fields_on_full_order(self):
         r = extract(read("order-form-sample.txt"))
-        self.assertEqual(r["total"], 4)
-        self.assertEqual(r["found_count"], 4)
-        got = {i["key"]: i["value"] for i in r["items"]}
-        self.assertIn("480", got["price"])
-        self.assertIn("200", got["quantity"])
-        self.assertIn("12 个月", got["term"])
-        self.assertIn("自动续约", got["renewal"])
+        self.assertEqual(r["total"], 5)
+        self.assertEqual(r["found_count"], 5)
+        self.assertIn("480", field(r, "price")["value"])
+        self.assertIn("200", field(r, "quantity")["value"])
+        self.assertIn("12 个月", field(r, "term")["value"])
+        self.assertIn("60 日", field(r, "payment")["value"])
+
+    def test_no_auto_renew_is_not_read_as_auto_renew(self):
+        # 原 bug：标题里"无自动续约"里的"自动续约"被当成肯定句，页面显示反了
+        r = extract(read("order-form-no-renew.txt"))
+        renew = field(r, "renewal")
+        self.assertTrue(renew["found"])
+        self.assertFalse(renew["auto_renew"])
+        self.assertIn("无自动续约", renew["value"])
+
+    def test_auto_renew_is_true_when_text_says_so(self):
+        r = extract(read("order-form-renew-7d.txt"))
+        renew = field(r, "renewal")
+        self.assertTrue(renew["auto_renew"])
+        self.assertIn("自动续约", renew["value"])
+
+    def test_quantity_number_before_unit_is_found(self):
+        # 原 bug：只认"账号 200 个"，漏"50 个并发用户"
+        r = extract(read("order-form-no-renew.txt"))
+        qty = field(r, "quantity")
+        self.assertTrue(qty["found"])
+        self.assertIn("50", qty["value"])
+
+    def test_payment_term_is_found(self):
+        r = extract(read("order-form-renew-7d.txt"))
+        pay = field(r, "payment")
+        self.assertTrue(pay["found"])
+        self.assertIn("45 日", pay["value"])
 
     def test_missing_field_gives_note_not_guess(self):
-        r = extract(read("order-form-no-renew.txt"))
-        qty = next(i for i in r["items"] if i["key"] == "quantity")
+        r = extract("本合同仅约定总价为人民币 100 元。")
+        qty = field(r, "quantity")
         self.assertFalse(qty["found"])
         self.assertEqual(qty["value"], "")
         self.assertIn("未写", qty["note"])
-        self.assertLess(r["found_count"], r["total"])
 
     def test_scope_refuses_price_judgement(self):
         r = extract(read("order-form-sample.txt"))
         self.assertIn("不做价格高低判断", r["scope"])
 
     def test_non_order_form_not_extracted(self):
-        # 报告层只在 order-form 时输出，这里直接钉住"别的文档给 None"的入口
         from src.report import render_json
         from src.doc_type import classify
         text = read("asana-terms.txt")

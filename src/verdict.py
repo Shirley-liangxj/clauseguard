@@ -86,8 +86,12 @@ def summarize(findings: list[dict], doc_type: str | None = None) -> dict:
     risk_score = min(100, sum(_WEIGHT[s] * n for s, n in counts.items()))
 
     if doc_type == "user-tos":
-        # 明确识别为终端用户条款：产品主动放弃的场景，继续给"信息不足"
-        v = _VERDICT["insufficient"]
+        # 明确识别为终端用户条款：不出签署结论（它不是采购合同），
+        # 但仍要把扫到的风险摆出来——"不在采购范围"不等于"没有风险"。
+        v = dict(_VERDICT["insufficient"],
+                 label="单方条款·只提示风险，不出签署结论",
+                 advice="这是对方单方条款，采购方可谈空间有限；本产品只提示风险，不出签署结论。"
+                        "若用于采购，请以《客户协议/MSA》与《DPA》为准。")
     elif doc_type == "dpa":
         # P-02：DPA 是第二类可审文档。它本来就没有价格/续期/SLA，
         # 用主协议那套"缺必备条款"去判一定是 insufficient，等于白审。

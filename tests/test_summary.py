@@ -113,7 +113,9 @@ class OnePagerOnRealContractsTest(unittest.TestCase):
     def test_asana_is_grey_and_says_insufficient(self):
         out = build(self._report_for("asana-terms.txt"), title="asana")
         self.assertEqual(out["light"], "grey")
-        self.assertIn("材料不足", out["headline"])
+        # 2026-12-11 改：ToS 不是"材料不足/传错了"，而是对方单方条款——
+        # 用户看"材料不足"会以为要重传，实际重传也没用。
+        self.assertIn("单方条款", out["headline"])
         self.assertLessEqual(len(out["must_fix"]), 5)
         self.assertEqual(out["title"], "asana")
 

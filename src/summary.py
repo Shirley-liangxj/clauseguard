@@ -89,7 +89,13 @@ def build(report: dict, title: str = "") -> dict:
 
     missing_loc = sum(1 for i in must_fix if i["clause"] == "未编号")
     text = VERDICT_TEXT.get(verdict, "灰 · 材料不足")
-    if light == "grey":
+    if report.get("doc_type") == "user-tos":
+        # 单方条款不是"材料不足"，直说它是什么，别让用户以为上传错了
+        text = "灰 · 单方条款，只提示风险"
+    if report.get("doc_type") == "user-tos":
+        headline = (f"{text}，以下 {len(must_fix)} 条风险供核对"
+                    if must_fix else f"{text}，未扫到风险条款")
+    elif light == "grey":
         # 材料不足时不能给出"结论"，但仍可以把已经看到的条款列出来
         headline = (f"{text}，以下 {len(must_fix)} 条可先改（补齐材料后再定结论）"
                     if must_fix else f"{text}，没有可判断的条款")

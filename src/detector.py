@@ -123,20 +123,37 @@ def _extract_context(text: str, span: tuple[int, int], limit: int = 700) -> str:
 
 # R01 的整句级否定：「除非提前30日书面通知，否则本协议不自动续约」
 # 这句话里有「除非提前」信号，但结论恰恰是"不自动续约"，规则不该报。
-_R01_NEG_CLAUSE = re.compile(r"不自动(?:续约|续订|延期|展期)|无需(?:主动)?退订|不需(?:要)?退订")
+_R01_NEG_CLAUSE = re.compile(
+    r"(?:不|无|非|不再|无需|取消|终止)(?:再)?\s*自动\s*(?:续约|续订|延期|展期)"
+    r"|无需(?:主动)?退订|不需(?:要)?退订|取消(?:自动)?续约"
+)
+
+
+def _sentence_at(text: str, pos: int) -> tuple[int, int]:
+    """取 pos 所在的句子区间（以 。；！？换行 切），用于"同句才作数"的判断。"""
+    stops = "。；！？\n"
+    start = max(text.rfind(ch, 0, pos) for ch in stops) + 1
+    ends = [text.find(ch, pos) for ch in stops]
+    ends = [e for e in ends if e != -1]
+    end = min(ends) if ends else len(text)
+    return start, end
 
 
 def _r01_matches(text: str, matches: list[tuple[str, int, int]]) -> list[tuple[str, int, int]]:
-    """R01 专用：去掉被"不"否定的信号，并在整句层面再兜一次。"""
+    """R01 专用：去掉被"不"否定的信号，并在**同一句**内再兜一次。
+
+    2026-12-11 修：原来用 ±200 字窗口，会跨句把后面的肯定句一起压掉
+    （"本订单不自动续约。附件：其他服务自动续约 12 个月。" 整条消失）。
+    改为只看命中所在的这一句：同句有"不自动续约/取消自动续约"才丢这一条匹配。
+    """
     kept = [m for m in matches if not _negated(text, m[1])]
-    if not kept:
-        return []
-    # 在候选信号附近 ±200 字内若出现明确的"不自动续约"表述，整条规则不报
-    for _, start, _ in kept:
-        window = text[max(0, start - 200): start + 200]
-        if _R01_NEG_CLAUSE.search(window):
-            return []
-    return kept
+    out = []
+    for m in kept:
+        lo, hi = _sentence_at(text, m[1])
+        if _R01_NEG_CLAUSE.search(text[lo:hi]):
+            continue
+        out.append(m)
+    return out
 
 
 def detect(text: str) -> list[dict]:
