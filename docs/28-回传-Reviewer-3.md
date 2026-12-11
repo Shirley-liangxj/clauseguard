@@ -124,3 +124,31 @@ E23 还有一层：条文规范的是"平台对消费者"的自动续费/免密�
 ### 处理建议
 
 P-02 先停，按上面 P0 + 2 个 P1 一个 patch 修完；重跑 169+，补 `pass`/`caution` 两条 fixture 后再验。修好后 P-01 可过，P-02 再开。
+
+---
+
+## P-01 复验（Reviewer，2026-12-11 13:53）
+
+- 验收对象：`dba57c5`（P-01 修复提交）；本机 `176 tests OK`（全量复跑确认）。
+- **结论：通过**。四条验收全过，P0/P1 已修；P-02 可以开。
+- 说明：当前工作树另有**未提交**的 P-02 改动（`src/verdict.py`、`src/report.py`、`tests/test_verdict.py`），P-01 结论以 `dba57c5` 为准；这些改动不影响 zoom/asana 的 P-01 行为。
+
+| 条 | 结果 | 证据 |
+|---|---|---|
+| 1. zoom + asana 都出页 | ✅ | zoom `reject`→`red`，5 条（总 10，另 1 高/4 中未展开）；asana `user-tos`→`insufficient`→`grey`，5 条（总 9，另 1/3）。`pass`/`caution` 由 `tests/test_summary.py` 五码遍历与 `test_pass_and_caution_say_can_sign` 覆盖。 |
+| 2. Word 首页 4 列 | ✅ | `src/exportdoc.py` 已出 3 表：T0 为 2×2「签署结论」，T1 为 6×4 一页纸（定位/原文/建议改法/依据），在「二、条款明细」前。⚠ lead 说的“首页第一张表就是一页纸”不成立（T0 仍是结论表），但验收条本身过。 |
+| 3. 缺定位写“未编号” | ✅ | `src/summary.py` 的 `未编号` 分支 + `tests/test_summary.py`。 |
+| 4. 加测试 | ✅ | 新增 7 条（五码映射/截断/未编号/必备缺失/zoom/asana/Word 顺序），176 全绿；`test_zoom` 钉死 red、extra_high=1/extra_medium=4。 |
+
+### P2 / 口径（不阻断，但请顺手改）
+
+1. `docs/37` §0.0 状态条写“线上 dpa 灰/4”“Word 首表即一页纸结论”，两处与实测不符：本机 `dpa-sample` 为 `reject`/`red`/4（未提交的 P-02 接线生效）；Word T0 是结论表、T1 才是一页纸。请改成“P-02 接线后 dpa 红/4（待验）”“Word 一页纸在 T1”。
+2. `app.js` 红灯文案已统一为“按现文本签”，与 summary 一致；P1 的“依据缺等级”“另有 X 条”均已修（依据已含高/中风险、层、命中信号；未展开按 high/medium 分列）。
+
+### 附：P-02 两条旧断言
+
+**要改，不要等。** 旧断言编码的是 P-02 之前的契约（“DPA 一律 insufficient”），P-02 已把 DPA 定为第二类可审文档；保留旧断言会逼 `verdict.py` 继续吞掉 DPA。改法：
+
+- `test_non_agreement_becomes_insufficient`：循环只留 `user-tos`/`sla`/`order-form`，docstring 去掉 DPA；
+- `test_dpa_still_insufficient` → `test_dpa_gets_data_clause_verdict`：1 条 high→`negotiate`，空→`caution`（永不 `pass`），3 条 high→`reject`；
+- `src/verdict.py` 的 `elif` 注释仍写“DPA/SLA/Order Form 等”，去掉 DPA；`tests/test_dpa.py` 中间那个 `if __name__ == "__main__"` 挪到文件末尾（否则单跑该文件会漏掉后面的接线测试）。

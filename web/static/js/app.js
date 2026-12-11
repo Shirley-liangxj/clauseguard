@@ -799,14 +799,14 @@ async function renderReview(id, shareToken = null) {
     </div>
 
     ${comp.length ? `<div class="panel">
-      <div class="panel-h"><h3>完整性核查</h3><div class="sp"></div>
-        <span class="muted" style="font-size:12px">${csum.unsupported ? '本份不适用（见下）' : `必备条款 ${csum.required_present ?? 0}/${csum.required_total ?? 0} 类 · 问题 ${csum.risk_count ?? 0} 项`}</span></div>
+      <div class="panel-h"><h3>${r.doc_type === 'dpa' ? 'DPA 数据条款核查' : '完整性核查'}</h3><div class="sp"></div>
+        <span class="muted" style="font-size:12px">${csum.unsupported ? '本份不适用（见下）' : `${r.doc_type === 'dpa' ? '数据条款' : '必备条款'} ${csum.required_present ?? 0}/${csum.required_total ?? 0} ${r.doc_type === 'dpa' ? '项' : '类'} · 问题 ${csum.risk_count ?? 0} 项`}</span></div>
       <div class="panel-b">${comp.map(it => `<div style="display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #EFEAE2">
         <span style="width:14px;color:${it.status === 'present' ? '#2E7D4F' : (it.status === 'missing' || it.status === 'mismatch' || it.status === 'asymmetric' ? '#B4552A' : '#8A8378')}">${it.status === 'present' ? '✓' : (it.status === 'missing' || it.status === 'mismatch' || it.status === 'asymmetric' ? '✗' : '—')}</span>
         <div style="flex:1"><b style="font-weight:600;font-size:13.5px">${esc(it.name)}</b>
           ${it.status !== 'present' ? `<div class="muted" style="font-size:12.5px;line-height:1.6">${esc(it.why || '')}${it.evidence ? ` · ${esc(it.evidence)}` : ''}</div>` : ''}</div>
         <span class="tag tag-neutral" style="height:20px">${esc(it.rule_id)}</span></div>`).join('')}
-        <div class="muted" style="font-size:12px;margin-top:10px">完整性核查独立于上面的风险分：风险条款扫到几条，与「合同该有的条款有没有」是两件事。这一路是<b>启发式、仅中文、未做人工评测</b>——它给的是复核线索，不是结论。</div>
+        <div class="muted" style="font-size:12px;margin-top:10px">${r.doc_type === 'dpa' ? 'DPA 只审数据条款：价格、续期、SLA 不在本文档内，主协议请另行上传。' : ''}完整性核查独立于上面的风险分：风险条款扫到几条，与「合同该有的条款有没有」是两件事。这一路是<b>启发式、仅中文、未做人工评测</b>——它给的是复核线索，不是结论。</div>
       </div></div>` : ''}
 
     <div class="panel">

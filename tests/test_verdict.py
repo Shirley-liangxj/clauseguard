@@ -77,7 +77,7 @@ class DocTypeGateTest(unittest.TestCase):
 
         `unknown` 不在此列：它是"没认出来"而不是"认出来不是合同"，按 P-02 改为照常出结论
         （见 TestUnknownDocType）。"""
-        for t in ("user-tos", "dpa", "sla", "order-form"):
+        for t in ("user-tos", "sla", "order-form"):
             v = summarize([_f(f"R0{i}", "high") for i in (1, 2, 3)], doc_type=t)
             self.assertEqual(v["verdict"]["code"], "insufficient", t)
 
@@ -168,9 +168,13 @@ class TestUnknownDocType(unittest.TestCase):
         v = summarize([_f(f"R0{i}", "high") for i in (1, 2, 3)], "user-tos")
         self.assertEqual(v["verdict"]["code"], "insufficient")
 
-    def test_dpa_still_insufficient(self):
+    def test_dpa_gets_data_clause_verdict(self):
+        # P-02：DPA 有数据条款就按条数给结论，不再一律"信息不足"
         v = summarize([_f("R01", "high")], "dpa")
-        self.assertEqual(v["verdict"]["code"], "insufficient")
+        self.assertEqual(v["verdict"]["code"], "negotiate")
+        # 但绝不出现"风险较低"——DPA 单看数据条款不能支撑"整体可签"
+        low = summarize([], "dpa")
+        self.assertEqual(low["verdict"]["code"], "caution")
 
     def test_none_keeps_old_behaviour(self):
         v = summarize([_f("R01", "high")])

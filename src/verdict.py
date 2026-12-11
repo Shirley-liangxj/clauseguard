@@ -88,6 +88,14 @@ def summarize(findings: list[dict], doc_type: str | None = None) -> dict:
     if doc_type == "user-tos":
         # 明确识别为终端用户条款：产品主动放弃的场景，继续给"信息不足"
         v = _VERDICT["insufficient"]
+    elif doc_type == "dpa":
+        # P-02：DPA 是第二类可审文档。它本来就没有价格/续期/SLA，
+        # 用主协议那套"缺必备条款"去判一定是 insufficient，等于白审。
+        # 这里只就数据条款给结论：可以"可签/谈/不签"，但绝不出现"风险较低"
+        # （DPA 单看数据条款不足以支撑"整体可签"）。
+        v = _verdict_by_counts(counts)
+        if v["code"] == "pass":
+            v = _VERDICT["caution"]
     elif doc_type is not None and doc_type not in ("customer-agreement", "unknown"):
         # 已知的其它非主协议（DPA/SLA/Order Form 等）：仍然"信息不足"
         v = _VERDICT["insufficient"]

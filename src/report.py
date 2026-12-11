@@ -75,8 +75,11 @@ def render_markdown(text, findings: list[dict], doctype: DocType,
 
     # ---- 完整性核查（与风险扫描分开：这是「本该有的在不在」） ----
     if comp:
-        lines += ["## 完整性核查", "",
-                  f"必备条款 {comp_sum['required_present']}/{comp_sum['required_total']} 类已覆盖，"
+        dpa = doctype.type == "dpa"
+        title = "## DPA 数据条款核查" if dpa else "## 完整性核查"
+        unit = "数据条款" if dpa else "必备条款"
+        lines += [title, "",
+                  f"{unit} {comp_sum['required_present']}/{comp_sum['required_total']} 项已覆盖，"
                   f"问题 {comp_sum['risk_count']} 项（其中高 {comp_sum['high_risk_count']} 项）。", ""]
         lines += ["| 状态 | 项目 | 说明 |", "|---|---|---|"]
         for it in comp:
@@ -128,8 +131,12 @@ def _completeness(text: str, doctype: DocType):
     """
     if not text:
         return [], {}
+    # P-02：DPA 有自己的一份清单（数据条款六件事），跑主协议那五类会全判缺失。
+    if doctype.type == "dpa":
+        items = check_completeness(text, "dpa")
+        return items, completeness_summary(items)
     # 只有采购主协议（customer-agreement）才适用这份"五类必备"清单。
-    # ToS/DPA/订单/没抬头：给一条 not_applicable，不静默跳过——
+    # ToS/订单/没抬头：给一条 not_applicable，不静默跳过——
     # 否则报告上会出现「完整性核查 0/0」这种看不出所以然的空块。
     if doctype.type != "customer-agreement":
         return [{

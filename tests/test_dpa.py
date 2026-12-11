@@ -61,3 +61,36 @@ class DpaChecklistTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DpaReportWiringTest(unittest.TestCase):
+    """P-02 接线：报告里要出现 DPA 清单，结论不能是"信息不足"。"""
+
+    def test_markdown_has_dpa_section(self):
+        from src.doc_type import classify
+        from src.detector import detect
+        from src.report import render_markdown
+        text = open("data/contracts/raw/dpa-sample.txt", encoding="utf-8").read()
+        md = render_markdown(text, detect(text), classify(text))
+        self.assertIn("## DPA 数据条款核查", md)
+        self.assertIn("D-6", md)
+        self.assertNotIn("## 完整性核查", md)
+
+    def test_json_verdict_is_not_insufficient(self):
+        from src.doc_type import classify
+        from src.detector import detect
+        from src.report import render_json
+        text = open("data/contracts/raw/dpa-sample.txt", encoding="utf-8").read()
+        rep = render_json(text, detect(text), classify(text))
+        self.assertEqual(rep["doc_type"], "dpa")
+        self.assertNotEqual(rep["verdict"]["code"], "insufficient")
+        self.assertNotEqual(rep["verdict"]["code"], "pass")
+    def test_tos_still_not_applicable(self):
+        from src.doc_type import classify
+        from src.detector import detect
+        from src.report import render_json
+        text = open("data/contracts/raw/asana-terms.txt", encoding="utf-8").read()
+        rep = render_json(text, detect(text), classify(text))
+        # ToS 仍走"不适用"分支：清单只有一条 not_applicable，不套 DPA 六项
+        self.assertEqual(len(rep["completeness"]), 1)
+        self.assertEqual(rep["completeness"][0]["status"], "not_applicable")
