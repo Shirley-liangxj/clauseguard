@@ -9,7 +9,7 @@ from .completeness import summary as completeness_summary
 from .rules import SEVERITY_ORDER
 from .doc_type import DocType
 from .taxonomy import LAYERS, layer_name, subclass_name, doc_type_zh
-from .verdict import summarize
+from .verdict import apply_completeness_gate, summarize
 
 _SEV_ZH = {"high": "高", "medium": "中", "low": "低"}
 _SEV_ICON = {"high": "🔴", "medium": "🟠", "low": "🟡"}
@@ -32,6 +32,7 @@ def render_markdown(text, findings: list[dict], doctype: DocType,
                     source: str = "") -> str:
     s = summarize(findings, doctype.type)
     comp, comp_sum = _completeness(text, doctype)
+    s["verdict"] = apply_completeness_gate(s["verdict"], comp_sum.get("high_risk_count", 0))
     lines = ["# 合同审查报告", ""]
     if source:
         lines += [f"**来源文件**：{source}", ""]
@@ -101,6 +102,7 @@ def render_markdown(text, findings: list[dict], doctype: DocType,
                 "",
                 f"- **子类**：{f['subclass']} {subclass_name(f['subclass'])}",
                 f"- **命中信号**：{', '.join(f['matched_signals'])}",
+                f"- **定位**：{f.get('locator', {}).get('clause') or '未编号（字符偏移 %d）' % f.get('locator', {}).get('offset', 0)}",
                 f"- **原文引用**：> {f['quote']}",
                 f"- **建议方向**：{f['suggestion']}",
                 "",
@@ -136,6 +138,7 @@ def render_json(text, findings: list[dict], doctype: DocType,
                 source: str = "") -> dict:
     s = summarize(findings, doctype.type)
     comp, comp_sum = _completeness(text, doctype)
+    s["verdict"] = apply_completeness_gate(s["verdict"], comp_sum.get("high_risk_count", 0))
     for f in findings:
         f.setdefault("layer_name", layer_name(f["layer"]))
         f.setdefault("subclass_name", subclass_name(f["subclass"]))

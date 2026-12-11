@@ -19,6 +19,7 @@
 """
 import re
 
+from .locator import locate
 from .rules import RULES
 
 _WINDOW = 150   # 判定「信号密集」的上下文半宽（字符）
@@ -116,6 +117,7 @@ def detect(text: str) -> list[dict]:
             "subclass": rule["subclass"],
             "matched_signals": _signals_near(matches, span),
             "quote": _extract_quote(text, span),
+            "locator": locate(text, span[0]),
             "context": _extract_context(text, span),
             "suggestion": rule["suggestion"],
         })

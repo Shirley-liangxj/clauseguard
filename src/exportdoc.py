@@ -71,9 +71,9 @@ def build_docx(review: dict, user: dict) -> bytes:
     # 条款明细
     doc.add_heading("二、条款明细", level=1)
     items = [f for f in report.get("findings", [])]
-    table = doc.add_table(rows=1, cols=5)
+    table = doc.add_table(rows=1, cols=6)
     table.style = "Light Grid Accent 1"
-    hdr = ["规则", "层级", "等级", "原文（节选）", "建议方向"]
+    hdr = ["规则", "层级", "等级", "定位", "原文（节选）", "建议方向"]
     for i, h in enumerate(hdr):
         cell = table.rows[0].cells[i]
         cell.text = h
@@ -83,8 +83,9 @@ def build_docx(review: dict, user: dict) -> bytes:
         row[0].text = f"{f['rule_id']} {f.get('title', '')}"
         row[1].text = f.get("layer_name", "")
         row[2].text = SEVERITY_ZH.get(f.get("severity", ""), "")
-        row[3].text = (f.get("quote") or "")[:160]
-        row[4].text = f.get("suggestion", "")
+        row[3].text = (f.get("locator") or {}).get("clause") or "—"
+        row[4].text = (f.get("quote") or "")[:160]
+        row[5].text = f.get("suggestion", "")
         if f.get("severity") == "high":
             _shade(row[2], "FBE3E1")
 

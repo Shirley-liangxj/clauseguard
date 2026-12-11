@@ -628,6 +628,7 @@ async function renderReview(id, shareToken = null) {
             ${mustIds.includes(f.rule_id) ? '<span class="tag tag-brand">必谈</span>' : ''}
           </div>
           <div class="muted" style="font-size:12px">${esc(f.layer_name)} · ${esc(f.subclass_name)}</div>
+          ${f.locator && f.locator.clause ? `<div class="locator">${esc(f.locator.clause)}</div>` : ''}
           <div class="quote">${esc(cleanQuote(f.quote) || '（未截取到原文片段）')}</div>
           <div class="chips" style="margin-bottom:8px">
             ${(f.signals || []).map(s => `<span class="tag tag-neutral">${esc(s)}</span>`).join('')}

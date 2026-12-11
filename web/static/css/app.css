@@ -614,3 +614,7 @@ a.ridlink:hover{border-bottom-color:currentColor}
   border-radius: 9px; background: var(--warn, #B45309); color: #fff;
   font-size: 11.5px; line-height: 18px; text-align: center; font-weight: 600;
 }
+
+/* 条款定位：贴着原文引用上方，提示「在原文第几条」 */
+.locator { display:inline-block; margin:6px 0 4px; padding:1px 8px; border-radius:6px;
+  background:#F1F3F6; color:#4A5160; font-size:12px; font-weight:600; }
