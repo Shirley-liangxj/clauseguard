@@ -1138,6 +1138,21 @@ async function renderSettings() {
       </div>
 
       <div class="panel">
+        <div class="panel-h"><h3>数据怎么走</h3><div class="sp"></div>
+          <span class="tag tag-neutral">准入说明</span></div>
+        <div class="panel-b" style="font-size:13.5px">
+          <div class="kv"><span>关键词档</span><b>不出网，规则跑在服务进程里</b></div>
+          <div class="kv"><span>模型精修</span><b>只发命中的条款片段，不发整份合同</b></div>
+          <div class="kv"><span>片段里有什么</span><b>可能含公司名、联系人、金额；未自动脱敏</b></div>
+          <div class="kv"><span>存在哪</span><b>本部署机的 SQLite，删记录即删行</b></div>
+          <p class="muted" style="font-size:12px;margin:10px 0 0">
+            做不到的先说：目前没有私有化一体包，也没有可配置的保留期；不要上传含身份证号、银行卡号的合同。
+            这份说明是产品边界，不是合规认证。
+          </p>
+        </div>
+      </div>
+
+      <div class="panel">
         <div class="panel-h"><h3>数据</h3><div class="sp"></div>
           <span class="muted" style="font-size:12px">共 ${(state.stats && state.stats.reviews) || 0} 份审查记录</span></div>
         <div class="panel-b">
