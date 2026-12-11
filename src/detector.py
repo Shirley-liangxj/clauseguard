@@ -38,11 +38,15 @@ _NEG_WINDOW = 3   # 信号前多少字内出现否定词就不算命中
 
 
 def _negated(text: str, start: int) -> bool:
-    """信号前紧跟否定词时不算命中。
+    """信号前紧跟否定词时不算命中（**只给 R01 用**）。
 
-    「不自动续约」「无需提前通知」这类句子，字面上含「自动续约」，
-    但意思正好相反——不处理就会把"对我方有利的约定"报成风险
-    （P-03 订单表 fixture 现场踩到：写了"不自动续约"仍报 R01）。
+    「不自动续约」「无需主动退订」字面含「自动续约」，意思正好相反，
+    不处理会把"对我方有利的约定"报成风险。
+
+    为什么不做成通用过滤：Reviewer 13:57 实测，通用化会误伤别的规则——
+    `不导出数据`（R14 该报）、`不设责任上限`（R06/R14 该报）都会被"不"吞掉，
+    而 `不可退款` 又因为"不可"不在 3 字窗口内而照样命中，行为不一致。
+    所以只在 R01 做，其余规则靠规则本身的措辞与人工复核。
     """
     head = text[max(0, start - _NEG_WINDOW):start]
     return any(n in head for n in _NEG_PREFIX)
@@ -53,8 +57,6 @@ def _all_matches(text: str, signals) -> list[tuple[str, int, int]]:
     out = []
     for s in signals:
         for m in _signal_regex(s).finditer(text):
-            if _negated(text, m.start()):
-                continue
             out.append((s, m.start(), m.end()))
     return out
 
@@ -119,10 +121,30 @@ def _extract_context(text: str, span: tuple[int, int], limit: int = 700) -> str:
     return re.sub(r"\s+", " ", text[lo:hi]).strip()[:limit]
 
 
+# R01 的整句级否定：「除非提前30日书面通知，否则本协议不自动续约」
+# 这句话里有「除非提前」信号，但结论恰恰是"不自动续约"，规则不该报。
+_R01_NEG_CLAUSE = re.compile(r"不自动(?:续约|续订|延期|展期)|无需(?:主动)?退订|不需(?:要)?退订")
+
+
+def _r01_matches(text: str, matches: list[tuple[str, int, int]]) -> list[tuple[str, int, int]]:
+    """R01 专用：去掉被"不"否定的信号，并在整句层面再兜一次。"""
+    kept = [m for m in matches if not _negated(text, m[1])]
+    if not kept:
+        return []
+    # 在候选信号附近 ±200 字内若出现明确的"不自动续约"表述，整条规则不报
+    for _, start, _ in kept:
+        window = text[max(0, start - 200): start + 200]
+        if _R01_NEG_CLAUSE.search(window):
+            return []
+    return kept
+
+
 def detect(text: str) -> list[dict]:
     findings = []
     for rule in RULES:
         matches = _all_matches(text, rule["signals"])
+        if rule["id"] == "R01":
+            matches = _r01_matches(text, matches)
         if not matches:
             continue
         span = _best_span(matches)

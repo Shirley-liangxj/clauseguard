@@ -62,6 +62,17 @@ def render_markdown(text, findings: list[dict], doctype: DocType,
         ]
     lines += [""]
 
+    # ---- 订单表的商务要素（P-03）：只报"有没有"，不判高低 ----
+    terms = _business_terms(text, doctype)
+    if terms:
+        lines += ["**商务要素**（只报是否约定，不做高低判断）：", ""]
+        lines += ["| 要素 | 是否约定 | 原文 |", "|---|---|---|"]
+        for it in terms["items"]:
+            mark = "已约定" if it["found"] else "**未约定**"
+            val = it["value"] or it["note"]
+            lines += [f"| {it['name']} | {mark} | {val} |"]
+        lines += [f"", f"> {terms['scope']}", ""]
+
     if s["top3"]:
         lines += ["**关键风险（Top 3）**："]
         for f in s["top3"]:
@@ -152,6 +163,14 @@ def _completeness(text: str, doctype: DocType):
     return items, completeness_summary(items)
 
 
+def _business_terms(text, doctype) -> dict | None:
+    """订单表才给商务要素；别的文档类型不塞，免得看起来像通用能力。"""
+    if doctype.type != "order-form":
+        return None
+    from src.bizterms import extract
+    return extract(text)
+
+
 def render_json(text, findings: list[dict], doctype: DocType,
                 source: str = "") -> dict:
     s = summarize(findings, doctype.type)
@@ -177,4 +196,5 @@ def render_json(text, findings: list[dict], doctype: DocType,
         "findings": findings,
         "completeness": comp,
         "completeness_summary": comp_sum,
+        "business_terms": _business_terms(text, doctype),
     }

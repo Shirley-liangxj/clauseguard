@@ -57,6 +57,15 @@ def classify(text: str) -> DocType:
             for p in patterns:
                 if re.search(p, scope, re.IGNORECASE):
                     return DocType(t, _MISSING_DOC.get(t))
+    # 独立的「XX 服务条款 / 使用条款」：标题里有、又没有任何甲乙方主体——
+    # 这是 ToS，不是采购合同。不能因为"服务条款"在采购合同里也是章节名，
+    # 就把独立的 ToS 一起打成 unknown（Reviewer 14:07 抓到）。
+    _head = text[:200]
+    if re.search(r"服务条款|使用条款|用户协议", _head) and not re.search(
+        r"甲方|乙方|采购方|需方|供应商", _head
+    ):
+        return DocType("user-tos", _MISSING_DOC.get("user-tos"))
+
     # 中文合同标题常写作「XX 服务协议 / 采购合同」，上面那组英文关键词帮不上忙。
     # 用双方主体称谓兜底：出现 甲方/乙方/采购方，或同时出现 供应商+客户，算采购主协议；
     # 只有「您/用户」的仍然归 unknown —— 那更像终端用户条款。

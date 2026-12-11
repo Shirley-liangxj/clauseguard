@@ -809,6 +809,20 @@ async function renderReview(id, shareToken = null) {
         <div class="muted" style="font-size:12px;margin-top:10px">${r.doc_type === 'dpa' ? 'DPA 只审数据条款：价格、续期、SLA 不在本文档内，主协议请另行上传。' : ''}完整性核查独立于上面的风险分：风险条款扫到几条，与「合同该有的条款有没有」是两件事。这一路是<b>启发式、仅中文、未做人工评测</b>——它给的是复核线索，不是结论。</div>
       </div></div>` : ''}
 
+    ${(rep.business_terms && rep.business_terms.items) ? `<div class="panel">
+      <div class="panel-h"><h3>商务要素</h3><div class="sp"></div>
+        <span class="muted" style="font-size:12px">已约定 ${rep.business_terms.found_count}/${rep.business_terms.total} 项 · 只报是否约定</span></div>
+      <div class="panel-b">
+        <table style="width:100%;border-collapse:collapse;font-size:13.5px">
+          <tr class="muted" style="font-size:12px"><th style="text-align:left;padding:6px 8px">要素</th><th style="text-align:left;padding:6px 8px">是否约定</th><th style="text-align:left;padding:6px 8px">原文 / 提示</th></tr>
+          ${rep.business_terms.items.map(it => `<tr style="border-top:1px solid #EFEAE2">
+            <td style="padding:7px 8px;font-weight:600">${esc(it.name)}</td>
+            <td style="padding:7px 8px;color:${it.found ? '#2E7D4F' : '#B4552A'}">${it.found ? '已约定' : '未约定'}</td>
+            <td style="padding:7px 8px;color:${it.found ? '#1A1A1A' : '#8A8378'}">${esc(it.value || it.note)}</td></tr>`).join('')}
+        </table>
+        <div class="muted" style="font-size:12px;margin-top:10px">${esc(rep.business_terms.scope)}</div>
+      </div></div>` : ''}
+
     <div class="panel">
       <div class="panel-h">
         <div class="tabs" style="margin:0;width:320px">

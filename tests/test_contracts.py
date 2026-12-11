@@ -57,6 +57,8 @@ class DocTypeFallbackTest(unittest.TestCase):
             with self.subTest(contract=name):
                 self.assertEqual(classify(text).type, "customer-agreement")
 
-    def test_user_only_text_stays_unknown(self):
+    def test_user_only_text_is_user_tos(self):
+        # 2026-12-11 改：这是给终端用户的单方条款（ToS），不是「认不出来」。
+        # 原来判 unknown 会让消费者协议永远显示「信息不足」，对采购场景没有帮助。
         text = "欢迎使用本服务。您同意遵守以下使用条款，我们可随时修改本条款。"
-        self.assertEqual(classify(text).type, "unknown")
+        self.assertEqual(classify(text).type, "user-tos")
