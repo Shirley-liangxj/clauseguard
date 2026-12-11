@@ -238,7 +238,32 @@ def _seed() -> None:
 
 @app.on_event("startup")
 def _startup() -> None:
+    # 2026-12-11 事故后加：启动先体检，坏库不要带病对外。
+    # 走 quick_check（快，够用）；失败默认拒启，运维确认要抢救时用
+    # CLAUSEGUARD_ALLOW_CORRUPT=1 放行（只做只读导出用，不要再对外提供服务）。
+    _db_health_gate()
     _seed()
+
+
+def _db_health_gate() -> None:
+    import os as _os
+
+    from src import store as _store
+
+    try:
+        with _store.connect() as conn:
+            res = conn.execute("PRAGMA quick_check").fetchone()[0]
+    except Exception as exc:  # noqa: BLE001
+        res = f"connect failed: {exc}"
+    if res == "ok":
+        print("[db] quick_check ok", flush=True)
+        return
+    msg = f"[db] quick_check FAILED: {str(res)[:300]}"
+    print(msg, flush=True)
+    if _os.environ.get("CLAUSEGUARD_ALLOW_CORRUPT") == "1":
+        print("[db] CLAUSEGUARD_ALLOW_CORRUPT=1，继续启动（只用于抢救）", flush=True)
+        return
+    raise RuntimeError(msg + "；拒绝启动。抢救流程见 docs/12「线上库损坏」")
 
 
 # ---------------------------------------------------------------- 页面

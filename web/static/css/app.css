@@ -636,3 +636,10 @@ a.ridlink:hover{border-bottom-color:currentColor}
 .op-s{color:var(--ink-2);max-width:280px}
 .op-w{color:var(--ink-3);font-size:12px;max-width:170px}
 @media(max-width:900px){.one-pager .op-note{margin-left:0}.op-q,.op-s{max-width:none}}
+
+/* 2026-12-11 事故公告：只在 app.html 顶部出现一次，可关闭 */
+.incident-bar { position: relative; z-index: 60; background: #FFF4E0; color: #6B4A16;
+  border-bottom: 1px solid #EBD3A8; font-size: 12.5px; line-height: 1.7; padding: 9px 44px 9px 16px; }
+.incident-bar b { color: #8A5A0B; }
+.incident-bar button { position: absolute; right: 12px; top: 6px; background: none; border: 0;
+  font-size: 18px; line-height: 1; color: #8A5A0B; cursor: pointer; }

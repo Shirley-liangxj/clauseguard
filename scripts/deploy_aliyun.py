@@ -67,6 +67,23 @@ def main():
     code, out, _ = sh(client, "cat /etc/os-release | head -2; python3 -V; nproc; free -m | head -2")
     print("[系统]\n" + out)
 
+    # 2026-12-11 事故后加：部署前先做在线备份 + 完整性体检。
+    # 备份用 sqlite3 .backup（在线一致快照），保留最近 7 份。
+    backup_cmd = (
+        f"cd {REMOTE}/data 2>/dev/null || exit 0; mkdir -p backups; "
+        "ts=$(date +%Y%m%d-%H%M%S); "
+        'sqlite3 clauseguard.db ".backup backups/pre-deploy-$ts.db"; '
+        'sqlite3 backups/pre-deploy-$ts.db "PRAGMA integrity_check;" | head -1; '
+        "ls -1t backups/pre-deploy-*.db 2>/dev/null | tail -n +8 | xargs -r rm -f"
+    )
+    code, out, err = sh(client, backup_cmd)
+    verdict = (out or "").strip().splitlines()[-1] if out else ""
+    print(f"[backup] pre-deploy → {verdict or err}")
+    if verdict != "ok":
+        print("[abort] 现有库完整性检查不是 ok，先别部署；按 docs/12「线上库损坏」处理")
+        client.close()
+        raise SystemExit(2)
+
     data = pack()
     print(f"[pack] {len(data)/1024/1024:.1f} MB")
 
@@ -112,6 +129,9 @@ WantedBy=multi-user.target
 
     code, out, _ = sh(client, "systemctl daemon-reload && systemctl enable -q clauseguard && systemctl restart clauseguard && sleep 3 && systemctl is-active clauseguard")
     print("[service]", out)
+
+    code, out, _ = sh(client, f"cd {REMOTE} && .venv/bin/python -c \"from src import store as s; c=s.connect(); print(c.__enter__().execute('PRAGMA quick_check').fetchone()[0])\" 2>&1 | tail -1")
+    print("[verify] 启动后 quick_check →", out)
 
     code, out, _ = sh(client, "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9000/")
     print("[verify] 本机访问 9000 →", out)

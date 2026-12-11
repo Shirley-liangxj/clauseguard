@@ -19,6 +19,22 @@
 <link rel="stylesheet" href="static/css/app.css">
 </head>
 <body>
+<div id="incident-notice" class="incident-bar" role="status">
+  <b>维护说明</b> 12 月 11 日 14:45 起约 4 分钟数据库异常，部分历史审查记录可能缺失。
+  受影响的是在该时段之前保存的记录；新提交不受影响。如发现记录丢失，请联系我们。本问题根因仍在排查，<b>尚未确认为已修复</b>。
+  <button type="button" id="incident-close" aria-label="关闭">×</button>
+</div>
+<script>
+  (function () {
+    var bar = document.getElementById('incident-notice');
+    if (!bar) return;
+    if (localStorage.getItem('incident-20261211') === '1') { bar.remove(); return; }
+    document.getElementById('incident-close').onclick = function () {
+      localStorage.setItem('incident-20261211', '1');
+      bar.remove();
+    };
+  })();
+</script>
 <div class="shell">
   <aside class="side" id="side">
     <div class="logo"><span class="logo-mark">C</span>澄雾</div>
