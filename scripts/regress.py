@@ -72,6 +72,9 @@ def run_api(base: str) -> int:
     print(f"{'合同':<16}{'应抓':>4}{'实抓':>6}{'漏':>4}  结论")
     for name, (text, expected) in CONTRACTS.items():
         r = _post(base, "/api/reviews", {
+            # 显式关掉模型精修：这条脚本验的是「规则该抓的有没有抓到」，
+            # 一旦走 LLM，模型超时/限流会让断言随机变红（12:51 就红过一次）。
+            "refine": False,
             "title": f"回归-{name}", "filename": f"{name}.txt",
             "data_b64": base64.b64encode(text.encode()).decode(),
         }, opener)
