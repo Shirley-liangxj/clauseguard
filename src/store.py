@@ -726,3 +726,39 @@ def delete_custom_rule(user_id: str, cid: str) -> bool:
             "DELETE FROM custom_rules WHERE id = ? AND user_id = ?", (cid, user_id)
         )
         return cur.rowcount > 0
+
+
+def update_review_report(review_id: str, report: dict[str, Any], item: dict[str, Any] | None = None) -> bool:
+    """把重算后的报告写回，并可补一条被恢复的条款。
+
+    只更新报告相关列（verdict/risk_score/total/high/mid/low/report），不碰文本、
+    到期日、状态——恢复一条误删的条款，不应该顺带改掉别的字段。
+    """
+    verdict = (report.get("verdict") or {}).get("code", "")
+    counts = report.get("counts") or {}
+    with connect() as conn:
+        cur = conn.execute(
+            """UPDATE reviews SET verdict=?, risk_score=?, total=?, high=?, mid=?, low=?,
+                   report=?, doc_type=?
+               WHERE id=?""",
+            (
+                verdict, report.get("risk_score", 0),
+                counts.get("high", 0) + counts.get("mid", 0) + counts.get("low", 0),
+                counts.get("high", 0), counts.get("mid", 0), counts.get("low", 0),
+                json.dumps(report, ensure_ascii=False), report.get("doc_type", ""), review_id,
+            ),
+        )
+        if cur.rowcount == 0:
+            return False
+        if item:
+            conn.execute(
+                """INSERT INTO review_items (id,review_id,rule_id,layer,severity,quote,signals,suggestion,kept)
+                   VALUES (?,?,?,?,?,?,?,?,1)""",
+                (
+                    _uid(), review_id, item.get("rule_id", ""), item.get("layer", ""),
+                    item.get("severity", ""), item.get("quote", ""),
+                    json.dumps(item.get("matched_signals", []), ensure_ascii=False),
+                    item.get("suggestion", ""),
+                ),
+            )
+    return True

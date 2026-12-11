@@ -681,7 +681,8 @@ async function renderReview(id, shareToken = null) {
       <div class="cmp-col">
         <h5>模型删除的误报 · ${dropped.length} 条</h5>
         ${dropped.length ? dropped.map(d => `<div class="mini drop"><span class="rid">${esc(d.rule_id)}</span>
-          <div><div class="why">${esc(d.reason)}</div><div class="muted">${esc((d.quote||'').slice(0,60))}</div></div></div>`).join('')
+          <div><div class="why">${esc(d.reason)}</div><div class="muted">${esc((d.quote||'').slice(0,60))}</div></div>
+          <button class="btn btn-sm" data-restore="${esc(d.rule_id)}">放回报告</button></div>`).join('')
           : '<div class="muted" style="font-size:12.5px">这次没有删除任何候选。</div>'}
       </div>
     </div>`;
@@ -699,7 +700,7 @@ async function renderReview(id, shareToken = null) {
         <h1>${esc(r.title)}</h1>
         <div class="rep-meta">
           ${esc(r.vendor || '—')} · ${esc(rep.doc_type_zh || r.doc_type || '')} · ${r.chars} 字 ·
-          ${r.mode === 'llm' ? '模型精修' : '关键词模式'} · 耗时 ${((r.elapsed_ms||0)/1000).toFixed(1)}s · ${fmtTime(r.created_at)}
+          ${r.mode === 'llm' ? '模型精修' : '关键词模式'}${rep.llm_skip === 'disabled' ? '（精修已停用）' : ''} · 耗时 ${((r.elapsed_ms||0)/1000).toFixed(1)}s · ${fmtTime(r.created_at)}
           <span class="tag ${rst.cls}" id="contract-status" title="合同状态">合同状态：${rst.label}</span>
         </div>
       </div>
@@ -780,7 +781,7 @@ async function renderReview(id, shareToken = null) {
           <button data-tab="raw">原文</button>
         </div>
         <div class="sp"></div>
-        <span class="muted" style="font-size:12px">${r.mode === 'llm' ? '模型复核已启用' : '未启用模型复核'}</span>
+        <span class="muted" style="font-size:12px">${r.mode === 'llm' ? '模型复核已启用' : (rep.llm_skip === 'disabled' ? '精修已停用（额度不足），当前为关键词档' : rep.llm_skip === 'failed' ? '精修调用失败，已回退关键词档' : '未启用模型复核')}</span>
       </div>
       <div class="panel-b">
         <div data-pane="items" class="rep3">
@@ -1263,6 +1264,23 @@ async function boot() {
     location.href = 'login';
   }
 }
+/* 放回被模型删掉的条款：调 /restore 后整页重绘，让用户看到条数变了 */
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-restore]');
+  if (!btn) return;
+  const rid = (location.hash || '').split('/')[2];
+  if (!rid) return;
+  btn.disabled = true; btn.textContent = '放回中…';
+  try {
+    const r = await api(`api/reviews/${rid}/restore`, { method: 'POST', body: JSON.stringify({ rule_id: btn.dataset.restore }) });
+    toast(`已放回 ${btn.dataset.restore}，现在保留 ${r.report.findings.length} 条`);
+    renderReview(rid);
+  } catch (err) {
+    toast(err.message);
+    btn.disabled = false; btn.textContent = '放回报告';
+  }
+});
+
 /* ------------------------------------------------ 合同台账 */
 const fmtMoney = n => (n == null || n === '') ? '—'
   : (Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(Number.isInteger(n / 10000) ? 0 : 1)} 万` : String(n));

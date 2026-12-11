@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 from src import store                                        # noqa: E402
 from src.auth import COOKIE, current_user, login, register    # noqa: E402
 from src.detector import detect                              # noqa: E402
-from src.doc_type import classify                            # noqa: E402
+from src.doc_type import DocType, classify                            # noqa: E402
 from src.ingest import _normalize, extract_text               # noqa: E402
 from src.llm import _load_config, llm_available, refine_detailed   # noqa: E402
 from src.report import render_json                           # noqa: E402
@@ -88,7 +88,7 @@ def _review(text: str, refine: bool, source: str = "") -> dict:
     doctype = classify(text)
     candidates = detect(text)
     detail = refine_detailed(candidates, doctype.type) if refine else {
-        "findings": candidates, "dropped": [], "used_llm": False,
+        "findings": candidates, "dropped": [], "used_llm": False, "llm_skip": "not_requested",
     }
     findings = detail["findings"]
     payload = render_json(text, findings, doctype, source)
@@ -118,6 +118,8 @@ def _review(text: str, refine: bool, source: str = "") -> dict:
         "before_ids": sorted({c["rule_id"] for c in candidates},
                              key=lambda r: [x["id"] for x in RULES].index(r)),
         "dropped": detail["dropped"], "used_llm": detail["used_llm"],
+        # 为什么没精修：disabled(欠费/主动停用) / no_key / failed / not_requested
+        "llm_skip": detail.get("llm_skip"),
         "chars": len(text), "doc_type": doctype.type, "doc_type_zh": doc_type_zh(doctype.type),
         "elapsed_ms": int((time.perf_counter() - t0) * 1000),
     }
@@ -656,6 +658,53 @@ def api_item_status(rid: str, rule_id: str, body: ItemStatusIn, request: Request
     if body.status == "dismissed":
         store.add_badcase(rid, rule_id, "false_positive", "用户在报告页标注")
     return {"ok": True, "status": body.status}
+
+
+class RestoreIn(BaseModel):
+    rule_id: str
+
+
+@app.post("/api/reviews/{rid}/restore")
+def api_restore_dropped(rid: str, body: RestoreIn, request: Request):
+    """把模型滤掉的一条条款放回来。
+
+    为什么要这个：精修会误删真阳性（2026-12-11 线上观测到 3 条），
+    只给「滤除 N 条」的计数等于让人相信自己没漏；这里让用户能一键还原。
+    原文里必须还能重新匹配到这一条，不能只信 dropped 里存的旧信息。
+    """
+    u = current_user(request)
+    if not u:
+        raise HTTPException(401, "请先登录")
+    r = store.get_review(rid, u["id"])
+    if not r:
+        raise HTTPException(404, "审查记录不存在")
+    rep = r.get("report") or {}
+    dropped = rep.get("dropped") or []
+    if not any(d.get("rule_id") == body.rule_id for d in dropped):
+        raise HTTPException(400, "该条不在被滤除列表里")
+    found = next((f for f in detect(r.get("text") or "") if f["rule_id"] == body.rule_id), None)
+    if not found:
+        raise HTTPException(400, "原文里已匹配不到这一条，可能合同内容被改过")
+
+    found["layer_name"] = layer_name(found["layer"])
+    found["subclass_name"] = subclass_name(found["subclass"])
+    found["severity_order"] = SEVERITY_ORDER[found["severity"]]
+    found["is_must_talk"] = found["rule_id"] in MUST_TALK
+    found["market"] = RULES_BY_ID.get(found["rule_id"], {}).get("market", "")
+
+    findings = [f for f in rep.get("findings") or [] if f["rule_id"] != body.rule_id] + [found]
+    findings.sort(key=lambda f: (SEVERITY_ORDER[f["severity"]], f["rule_id"]))
+    doc = DocType(rep.get("doc_type", "unknown"), rep.get("doc_type_warning") or "")
+    new_rep = render_json(r.get("text") or "", findings, doc, source=rep.get("source", ""))
+    new_rep["dropped"] = [d for d in dropped if d.get("rule_id") != body.rule_id]
+    new_rep["dropped_count"] = len(new_rep["dropped"])
+    new_rep["restored"] = (rep.get("restored") or []) + [body.rule_id]
+    new_rep["used_llm"] = rep.get("used_llm", False)
+    new_rep["before_count"] = rep.get("before_count")
+    new_rep["before_ids"] = rep.get("before_ids")
+
+    store.update_review_report(rid, new_rep, found)
+    return {"ok": True, "report": new_rep}
 
 
 class ReviewStatusIn(BaseModel):

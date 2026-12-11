@@ -374,3 +374,37 @@ class PasteFragmentTest(unittest.TestCase):
         self.assertEqual(res["verdict"]["code"], detail["report"]["verdict"]["code"])
         self.assertEqual(len(res["findings"]), len(detail["items"]))
         self.assertEqual(res["risk_score"], detail["risk_score"])
+
+
+class RestoreDroppedTest(unittest.TestCase):
+    """模型误删的条款必须能一键放回（2026-12-11 线上观测到真阳性被删）."""
+
+    @classmethod
+    def setUpClass(cls):
+        r = client.post("/api/auth/login", json={
+            "email": "pm@example.com", "password": "Passw0rd!123",
+        })
+        assert r.status_code == 200, r.text
+
+    def test_restore_puts_finding_back(self):
+        rid = client.post("/api/reviews", json={"sample_id": AGREEMENT, "refine": False}).json()["id"]
+        rep = client.get(f"/api/reviews/{rid}").json()["report"]
+        victim = rep["findings"][0]
+        rest = [f for f in rep["findings"] if f["rule_id"] != victim["rule_id"]]
+        fake = {
+            "rule_id": victim["rule_id"], "name": victim["name"], "layer": victim["layer"],
+            "severity": victim["severity"], "reason": "模型判定为误报",
+        }
+        self.assertTrue(store.update_review_report(rid, {**rep, "findings": rest,
+                                                         "dropped": [fake], "dropped_count": 1}))
+        r = client.post(f"/api/reviews/{rid}/restore", json={"rule_id": victim["rule_id"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        after = r.json()["report"]
+        self.assertIn(victim["rule_id"], [f["rule_id"] for f in after["findings"]])
+        self.assertEqual(after["dropped_count"], 0)
+        self.assertIn(victim["rule_id"], after["restored"])
+
+    def test_restore_rejects_unknown_rule(self):
+        rid = client.post("/api/reviews", json={"sample_id": AGREEMENT, "refine": False}).json()["id"]
+        r = client.post(f"/api/reviews/{rid}/restore", json={"rule_id": "R99"})
+        self.assertEqual(r.status_code, 400)
