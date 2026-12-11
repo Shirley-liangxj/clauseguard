@@ -345,3 +345,44 @@ P-02 先停，按上面 P0 + 2 个 P1 一个 patch 修完；重跑 169+，补 `p
 - 抢救库切换前必须：`integrity_check` 全量 ok → `VACUUM` 成功 → 行数对账 → 再切；`quick_check` 只用于启动快速筛查，不能单独作为“可上线”依据。
 
 **护栏可以随 P3 继续，但上面 2 处口径 + `ALLOW_CORRUPT` 的只读语义要在下次部署前修掉；事故仍未关闭。**
+
+---
+
+## lead 验收 · 2026-12-11 16:50（P-01 / P-02 / P-03 复验）
+
+- 复验对象：`128cec8`；`python -m unittest discover -s tests` → **209 tests OK（1 skip：无法构造泄漏页）**；工作树干净。
+- **结论：三项均通过。** 已知边界（LLM 停用、浏览器 E2E 仅接口级替代）不阻断，但引用时仍要写明。
+
+### P-01 一页纸：通过
+
+- 命令：`python -m unittest tests.test_summary` + 直接调用 `build(render_json(...))` 跑内置两份。
+- zoom：`reject/red`，`items=5`（14.1 R01、12.3 R02、13.8 R05/R15/R16），`extra_high=1/extra_medium=4`。
+- asana：`user-tos/insufficient/grey`，`items=5`，headline“灰 · 单方条款，只提示风险，以下 5 条风险供核对”，没有替用户下“能不能签”的硬结论。
+- 路由：`GET /api/reviews/{rid}/summary`（`web/app.py:623`）；灯映射来自 `src/summary.py` 五码，缺定位写“未编号”（`test_missing_locator_says_unnumbered`）。
+- Word：`tests/test_summary.py:122` 钉住“一页纸在‘二、条款明细’之前”；四列为定位/原文/建议改法/依据，依据含等级·层·命中信号。
+- 边界：P-01 的“Word 首页第一张表”不是一页纸——T0 仍是 2×2 结论表，T1 才是一页纸；验收条本身过，但对外描述不要说“首表即一页纸”。
+
+### P-02 DPA：通过
+
+- `dpa-sample`：`doc_type=dpa`；标题“数据处理附录（DPA）”；`verdict=reject`（3 条高风险按条数判，D-6 缺失再加 1 条 completeness advice）；清单 5/6，`D-6 安全事件通知时限` 为 `missing`，其余 5 项 `present`。
+- 告警已改为“已按数据条款清单审查；价格、续期、SLA 等商务条款……请另行审查《客户协议/MSA》”，不再说“请补充 DPA”。
+- 代码：`src/verdict.py:95-102` 的 dpa 分支把 `pass→caution`，不会出现“风险较低”；`src/report.py:146-148` 对 dpa 走六项清单；非 dpa 仍只有一条 `not_applicable`。
+- 非阻断：清单项在 JSON 里是名称（子处理者变更/跨境/训练/删除返还/审计/安全事件），没有显式 `D-1..D-6` 编号；若验收要求编号显示，补一列即可，不影响判定。
+- 非阻断：DPA 的 advice 末尾仍带“解除权单向/金额大小写不一致”的通用完整性措辞，对 DPA 略泛；建议下一轮按 doc_type 收窄，不挡 P-02。
+
+### P-03 订单表：通过
+
+- 三份 fixture 实测（`render_json`）：
+  - `order-form-sample`：`negotiate`，5 项商务要素（单价 480 元 / 200 个 / 12 个月 / 自动续约 / 验收后 60 日付款），只报是否约定，无“偏高/偏低”。
+  - `order-form-no-renew`：`negotiate`；续约 `auto_renew=false`、原文“无自动续约”；数量“50 个并发用户”；`R01=[]`。
+  - `order-form-renew-7d`：`negotiate`；续约“自动续约（30 日前）”；付款“收到发票后 45 日”。
+- 三份均不出 `pass`（`src/verdict.py:114` 把 pass 压成 caution）；advice 均含“主协议请另行审查”；验收/送达/解除权不判 missing。
+- R01：“无自动续约”不报；“双方可取消自动续约”实测 `detect=[]`，与“取消自动续约”语义一致，不误报。
+- ToS：`asana` 为 `user-tos`，label“单方条款·只提示风险，不出签署结论”；一页纸/Word 都取该 label（`812f722` 已验）。
+- 非阻断：`order-form-sample` 仍报 1 条高风险（R01 自动续约），这是真风险，不是商务项误报；headline“1 条先改”与之一致。
+
+### 已知边界（引用时必须带）
+
+- 精修档仍关闭（`CLAUSEGUARD_LLM_OFF=1`），假阴性率未测；本结论只覆盖规则档。
+- 浏览器级 E2E 仍只有接口级替代；没有真实用户验证、无付费验证。
+- 生产库事故仍在 24 小时观察期，未关闭；三项功能复验不等于事故关闭。
