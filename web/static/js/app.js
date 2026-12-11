@@ -58,6 +58,24 @@ const fmtTime = ts => {
   return same ? `今天 ${hm}` : `${d.getMonth()+1}月${d.getDate()}日 ${hm}`;
 };
 
+/* 台账角标：有多少份合同进了提醒窗口。
+   只读 /api/ledger 的 due 列表，不额外加接口；失败就静默不显示，不打断页面。 */
+async function paintLedgerBadge() {
+  const a = $('.side a[data-nav="ledger"]');
+  if (!a) return;
+  a.querySelector('.badge-n')?.remove();
+  try {
+    const led = await api(`api/ledger?horizon=${state.prefs.remind_days}`);
+    const n = (led.due || []).length;
+    if (!n) return;
+    const b = document.createElement('span');
+    b.className = 'badge-n';
+    b.textContent = n;
+    b.title = `${n} 份合同在 ${state.prefs.remind_days} 天内到期或已过期`;
+    a.appendChild(b);
+  } catch (e) { /* 角标是锦上添花，失败不打扰 */ }
+}
+
 /* ------------------------------------------------ 路由 */
 const routes = { dashboard: renderDashboard, ledger: renderLedger, new: renderNew, rules: renderRules, eval: renderEval, settings: renderSettings, pricing: renderPricing };
 
@@ -72,6 +90,7 @@ async function route() {
     if (name === 'review' && arg) return await renderReview(arg);
     const fn = routes[name] || renderDashboard;
     await fn();
+    paintLedgerBadge();
     // 页面内已有 h1 时，顶栏不再重复同一标题
     const t = $('#page-title');
     if (t && $('#view .view-h1')) t.textContent = '';
