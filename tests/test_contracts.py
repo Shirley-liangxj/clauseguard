@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 from src.detector import detect  # noqa: E402
 from src.verdict import summarize  # noqa: E402
 from tests.fixtures_contracts import CONTRACTS  # noqa: E402
+from src.doc_type import classify  # noqa: E402
 
 
 class EmbeddedContractTest(unittest.TestCase):
@@ -42,3 +43,20 @@ class EmbeddedContractTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DocTypeFallbackTest(unittest.TestCase):
+    """中文合同标题不写 MSA/客户协议，只写「服务协议/采购合同」。
+
+    2026-12-11 加的兜底：出现甲方/乙方，或供应商+客户，就按采购主协议处理；
+    否则这三份埋雷合同会被判 unknown、结论永远「信息不足」，线上实测对不上。
+    """
+
+    def test_chinese_party_titles_are_buyer_agreements(self):
+        for name, (text, _) in CONTRACTS.items():
+            with self.subTest(contract=name):
+                self.assertEqual(classify(text).type, "customer-agreement")
+
+    def test_user_only_text_stays_unknown(self):
+        text = "欢迎使用本服务。您同意遵守以下使用条款，我们可随时修改本条款。"
+        self.assertEqual(classify(text).type, "unknown")

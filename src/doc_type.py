@@ -51,4 +51,12 @@ def classify(text: str) -> DocType:
             for p in patterns:
                 if re.search(p, scope, re.IGNORECASE):
                     return DocType(t, _MISSING_DOC.get(t))
+    # 中文合同标题常写作「XX 服务协议 / 采购合同」，上面那组英文关键词帮不上忙。
+    # 用双方主体称谓兜底：出现 甲方/乙方/采购方，或同时出现 供应商+客户，算采购主协议；
+    # 只有「您/用户」的仍然归 unknown —— 那更像终端用户条款。
+    head = text[:400]
+    if re.search(r"甲方|乙方|采购方|需方", head) or (
+        re.search(r"供应商", head) and re.search(r"客户|采购", head)
+    ):
+        return DocType("customer-agreement", _MISSING_DOC.get("customer-agreement"))
     return DocType("unknown", "无法识别文档类型，请确认上传的是采购协议而非宣传页/用户条款。")
