@@ -85,7 +85,39 @@ def _call(cfg: dict, system: str, user: str) -> str:
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", "replace")
         raise RuntimeError(f"LLM HTTP {e.code}: {detail[:500]}") from e
+    _record_usage(body.get("usage") or {}, cfg.get("model", ""))
     return body["choices"][0]["message"]["content"]
+
+
+def _record_usage(usage: dict, model: str) -> None:
+    """记录每次调用的 token 数，用于回答「一次审查要花多少钱」。
+
+    价格不写死在代码里（会过时）：用环境变量
+    CLAUSEGUARD_PRICE_IN / CLAUSEGUARD_PRICE_OUT（元/百万 token）折算，未配置就只记 token。
+    """
+    prompt = int(usage.get("prompt_tokens") or 0)
+    completion = int(usage.get("completion_tokens") or 0)
+    if not (prompt or completion):
+        return
+    try:
+        price_in = float(os.environ.get("CLAUSEGUARD_PRICE_IN", "0") or 0)
+        price_out = float(os.environ.get("CLAUSEGUARD_PRICE_OUT", "0") or 0)
+    except ValueError:
+        price_in = price_out = 0.0
+    cost = prompt / 1e6 * price_in + completion / 1e6 * price_out
+    row = {
+        "ts": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
+        "model": model, "prompt_tokens": prompt, "completion_tokens": completion,
+        "cost_cny": round(cost, 6),
+    }
+    try:
+        os.makedirs("data", exist_ok=True)
+        with open("data/llm_usage.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+    print(f"[llm] tokens in={prompt} out={completion}" +
+          (f"，约 ¥{cost:.4f}" if cost else ""))
 
 
 def _parse_decisions(content: str):
