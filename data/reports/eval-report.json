@@ -2,6 +2,10 @@
   {
     "contract_id": "asana-terms",
     "doc_type": "user-tos",
+    "gate": {
+      "code": "insufficient",
+      "label": "单方条款·只提示风险，不出签署结论"
+    },
     "ground_truth": [
       "R05",
       "R15",
@@ -34,20 +38,23 @@
         "R05",
         "R15",
         "R16",
-        "R17"
-      ],
-      "fp": [],
-      "fn": [
+        "R17",
         "R18"
       ],
+      "fp": [],
+      "fn": [],
       "precision": 1.0,
-      "recall": 0.8,
-      "f1": 0.888888888888889
+      "recall": 1.0,
+      "f1": 1.0
     }
   },
   {
     "contract_id": "zoom-terms",
     "doc_type": "customer-agreement",
+    "gate": {
+      "code": "reject",
+      "label": "不建议按现文本签署"
+    },
     "ground_truth": [
       "R01",
       "R02",

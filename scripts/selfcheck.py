@@ -164,7 +164,7 @@ def check_demo_facts(c: Checker, demo_text: str | None = None) -> None:
     """
     print("\n[4/6] 演示脚本与实测一致")
     raw = RAW_DIR / "zoom-terms.txt"
-    demo = ROOT / "docs" / "08-五分钟演示脚本.md"
+    demo = ROOT / "docs" / "48-三分钟演示路径.md"
     if not raw.is_file() or (demo_text is None and not demo.is_file()):
         c.warn("演示脚本", "样例脚本或合同不在仓库里，跳过")
         return
