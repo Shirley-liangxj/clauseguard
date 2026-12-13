@@ -14,6 +14,11 @@ PASS = os.environ.get("CG_PASS", "")
 SNIPPET = """# ClauseGuard 公网入口（由 scripts/deploy_nginx.py 生成）
 location = /clauseguard { return 301 /clauseguard/; }
 
+# 裸域名直接进产品：之前 / 是 nginx 默认页、/app 是 404，用户拿到的链接一剪就废
+location = / { return 302 /clauseguard/; }
+location = /app { return 302 /clauseguard/app; }
+location = /login.html { return 302 /clauseguard/login.html; }
+
 location /clauseguard/ {
     proxy_pass http://127.0.0.1:9000/;
     proxy_http_version 1.1;
