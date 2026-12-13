@@ -40,3 +40,6 @@ links.mjs
 
 # WorkBuddy 会话目录（会自动生成）
 .workbuddy/
+
+# 需求证据扫描输出（数GitHub API 计数，可复跑）
+data/demand/*.json
